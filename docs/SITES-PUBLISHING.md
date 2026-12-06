@@ -54,17 +54,37 @@ a stored short-lived credential or an earlier task's filesystem.
    at both routes before publication. Original source models and model-preview
    are omitted, as are retired Golden body/body-r1/body-r2 previews. Proven
    redundant native binding JSON is omitted only after the existing real loader
-   reproduces the exact bytes from its prepared binary; all prepared binaries,
-   models and textures remain. Run `node --test scripts/sites-prepared-bindings.test.mjs`.
+   reproduces the exact bytes from its prepared binary. Reviewed duplicate GLBs
+   are omitted only after the same proof and a direct-consumer review; all prepared
+   binaries, textures and required direct fallbacks remain. From the fresh-main
+   snapshot root, run `node --test scripts/sites-prepared-bindings.test.mjs tests/sites-prepared-models.test.mjs`.
    The expanded payload stays within 255 MiB, individual files within 25 MiB.
    The original CI inventory stays as source-artifact evidence; site-version.json
-   records its hash, unchanged buildInfo and explicit hosting omissions.
+   records its hash, unchanged buildInfo and explicit hosting omissions, plus
+   model reconstruction identities, verified/omitted counts and retained-fallback reasons.
 5. Use the Sites source workflow to commit, push and package the static checkout.
    Save and deploy that exact archive and source commit to the existing Site.
    Preserve public access. Obtain temporary credentials through Sites tools;
    never save them in GitHub Actions, source files or documentation.
 6. Verify successful deployment, anonymous access and `/site-version.json`. Only then update
    `last_published_commit` in `.openai/site-source.json` to the upstream commit.
+
+## Prepared-model publication policy
+
+The publisher checks original and prepared lengths/SHA-256 identities, then
+uses the current `verifiedCharacterBytes` to reconstruct every reviewed GLB.
+The proof rejects an original-URL fallback, missing/corrupt/substituted data,
+unreviewed paths and duplicate identities. Only the exact prepared URL may be
+read during that proof. The 37 omissions save 36,965,868 bytes; this is storage
+deduplication and preserves decoded geometry, images, rig and fitting data.
+
+Reconstruction alone does not establish that an original URL is unused. The
+current Fjord native factory and ExtraAnimations use the verified loader, but
+`FjordModels.load(persona)` retains its direct Human_LOD2 fallback dependency.
+Cultural animation models are outside this omission list. Lab pages are outside
+the advertised game-only entry; do not reuse this policy for a Lab publication.
+New catalogue models or changed direct consumers require a fresh dependency
+review. The existing 36-binding proof and 25/255 MiB gates remain unchanged.
 
 The live `/site-version.json` is authoritative for the published upstream commit;
 the local configuration is a cached record. Avoid duplicate publications when
