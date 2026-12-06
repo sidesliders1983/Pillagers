@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { preparedBindingExclusions } from './sites-prepared-bindings.mjs';
+import { preparedModelPublication } from './sites-prepared-models.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const { values } = parseArgs({ options: {
@@ -67,6 +68,7 @@ const previewDirectories = ['model-preview'];
 const excludePublication = file => excludedSource.test(basename(file))
     || retiredPreviews.has(publicationPath(file))
     || preparedBindings.has(publicationPath(file))
+    || preparedModels.excluded.has(publicationPath(file))
     || previewDirectories.some(directory => publicationPath(file) === directory
         || publicationPath(file).startsWith(directory + '/'));
 // The service accepts 256 MiB expanded. Reserve 1 MiB for normalized hosting metadata.
@@ -92,6 +94,7 @@ if (existsSync(targetManifest)
 }
 
 const preparedBindings = await preparedBindingExclusions(sourceDirectory, buildDirectory);
+const preparedModels = await preparedModelPublication(sourceDirectory, buildDirectory);
 
 // Validate before replacing the previous publication snapshot.
 let fileCount = 0;
@@ -143,7 +146,7 @@ cpSync(buildDirectory, outputDirectory, {
     filter: file => !excludePublication(file),
 });
 writeFileSync(join(outputDirectory, 'site-version.json'),
-    JSON.stringify({ ...provenance, buildInfo, sourceArtifact: { contentHash: sourceArtifact.contentHash, excludedFiles } }, null, 2) + '\n');
+    JSON.stringify({ ...provenance, buildInfo, sourceArtifact: { contentHash: sourceArtifact.contentHash, excludedFiles, preparedModels: preparedModels.provenance } }, null, 2) + '\n');
 
 // The hosted game has one direct entry alongside the root index.
 for (const route of routes) {
@@ -167,6 +170,8 @@ for (const relative of [
     'docs/VERSIONING.md',
     'scripts/prepare-sites.mjs',
     'scripts/sites-prepared-bindings.mjs',
+    'scripts/sites-prepared-models.mjs',
+    'tests/sites-prepared-models.test.mjs',
     'scripts/sites-prepared-bindings.test.mjs',
     'docs/SITES-PUBLISHING.md',
 ]) {
