@@ -308,7 +308,7 @@ export class FjordPlay {
                 target: target => {
                     if (target.kind === 'expedition') expeditions?.openGroup(target.id);
                     else if (target.kind === 'site') islandMissions?.selectSite(target.id);
-                    else if (target.kind === 'surface' && target.id === 'trade') merchantPanel?.open();
+                    else if (target.kind === 'surface' && target.id === 'trade') openMerchant();
                     else if (target.kind === 'surface') desktopUI?.open(target.id, true);
                     else if (target.kind === 'wildlife') bookReader.openWildlife(target.id);
                     else select(target.kind === 'livestock' ? 'cattle' : target.kind, target.id);
@@ -808,6 +808,13 @@ export class FjordPlay {
                     return commands;
                 }, resolve, reject));
             }, () => this.session.personalHistoryEpoch));
+        const openMerchant = () => {
+            if (document.querySelector<HTMLElement>('#clan-book-reader')?.hidden === false) bookReader.close();
+            document.querySelector<HTMLDetailsElement>('#fjord-menu')!.open = false;
+            miningPanel?.close();
+            desktopUI?.close(false);
+            merchantPanel?.open();
+        };
         desktopUI = new FjordInterface(this.shared, { select, refresh, notify: say,
             inspected: (kind, id) => firstSteps?.inspected(kind, id),
             navigated: (kind, id, entityKind) => journeyNavigated(kind, id, entityKind),
@@ -817,7 +824,7 @@ export class FjordPlay {
                 firstSteps?.inspected('home');
                 journeyNavigated('home', 'focus');
             },
-            trade: () => { desktopUI?.close(false); merchantPanel?.open(); },
+            trade: openMerchant,
             hearthUpgrade,
             focusHearth: () => presentation?.focusCommunityHearth(),
             report: id => {
@@ -1151,7 +1158,8 @@ export class FjordPlay {
             // Destination mode retains its crosshair. Ordinary hover uses the same
             // known, visible targets and exact mouse hit tests as an actual click.
             if (expeditions?.targeting || islandMissions?.targeting) return false;
-            return !!(presentation!.pickMine(x, y) || presentation!.pick(x, y, 'mouse') ||
+            return !!(presentation!.pickMerchant(x, y) || presentation!.pickMine(x, y) ||
+                presentation!.pick(x, y, 'mouse') ||
                 islandMarkers.pick(camera, x, y, canvas.getBoundingClientRect()));
         });
         controller.setSelectionHandler((x, y, pointerType) => {
@@ -1165,6 +1173,10 @@ export class FjordPlay {
                     if (islandMissions?.targeting) islandMissions.chooseTarget({ x: point.x, z: point.z });
                     else expeditions!.chooseTarget({ x: point.x, z: point.z });
                 }
+                return true;
+            }
+            if (presentation!.pickMerchant(x, y, pointerType)) {
+                openMerchant();
                 return true;
             }
             const mine = presentation!.pickMine(x, y);

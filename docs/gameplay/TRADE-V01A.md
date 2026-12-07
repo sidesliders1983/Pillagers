@@ -34,7 +34,7 @@ The deterministic version-1 profile/lot draws use separate seed streams and no g
 
 The visitor has one finite saved stock; each confirmed lot decrements once and the payment is credited to the same visitor. Received payment cannot add offers or replenish a sold-out entry. Opening/cancelling/reloading never draws again. The player confirms exact give/get quantities. Core checks current stock, campaign eligibility, the quote, visit and transaction sequence before any mutation. Matching accepted-request retries are no-ops after save/load and departure; conflicting retries are rejected.
 
-The existing semantic event ledger records arrival, departure and exact exchanged goods. The ordinary five-Winter Clan Book accounts for traded Food/Materials as actual spending/other receipts, with zero unexplained difference. Hides and equipment remain specialist goods, not universal HUD resources. Save validation reconstructs the deterministic merchant history and rejects altered stock, offers, schedules or receipts. It does not duplicate the clan inventory. The Activity Center announces ships and links to the current visiting-trade window; the settlement and Longship context also expose the window. No extra canonical fleet vessel or port building is created. This slice uses ship icons and recorded arrival/departure cues rather than new 3D ship geometry.
+The existing semantic event ledger records arrival, departure and exact exchanged goods. The ordinary five-Winter Clan Book accounts for traded Food/Materials as actual spending/other receipts, with zero unexplained difference. Hides and equipment remain specialist goods, not universal HUD resources. Save validation reconstructs the deterministic merchant history and rejects altered stock, offers, schedules or receipts. It does not duplicate the clan inventory. The Activity Center announces ships and links to the current visiting-trade window; the settlement and Longship context also expose the window. No extra canonical fleet vessel or port building is created. Fjord Play also presents the current visitor as a separate merchant boat at a validated water berth (#294). Selecting it opens this same trade window; Settlement access remains available. The visible boat is presentation only, never an owned vessel or extra inventory.
 
 ## Review evidence and reproduction
 
@@ -43,3 +43,27 @@ The existing semantic event ledger records arrival, departure and exact exchange
 - `node scripts/prepare-merchant-review.mjs` regenerates two real physical-island checkpoints. They explicitly begin with **100 Food / 40 Materials for UI QA**, retain ordinary CPU rules and use real crafting/visits. These are not affordability evidence or new founding defaults.
 
 The first rate review observed 15 Supply and 15 Craft visits, 95 offers, 60 directly affordable offers and 15 quotes improved by at least one whole unit with the best eligible actual Trader. Missing gear and resources remain real refusals. At the first arrival, untraded runs retain exact domestic stocks, personas, gameplay RNG and autonomous CPU states against their control. This is a bounded first-visit calibration, not long-run economic balance or evidence of player enjoyment. The owner subsequently tested the mobile flow and reported that the merchant gameplay works. The owner subsequently approved standard activation for new Fjord campaigns. The original 30-seed affordability figures and checkpoints predate the 28 October seasonal weather-production correction; their recorded hashes and results are preserved as historical evidence, rather than presented as measurements of the corrected economy. See [the feedback record](../qa/visiting-merchants-281/owner-feedback-20261028.json).
+
+## Visiting boat presentation (#294)
+
+One optimized Knarr represents a current canonical visit, distinct from the player Longship.
+A new visit observed during play approaches a separate shore berth; a continued/imported
+active visit restores one moored boat. When the saved visit ends, its boat becomes
+unselectable immediately and backs out along the same validated water corridor. These
+short presentation transitions freeze while the campaign is paused or hidden. They never
+change offer availability, visit timing, stock, gameplay RNG or player transport.
+
+The shore planner checks the whole padded hull corridor against terrain depth and active
+bounds and reserves clearance from the player's home berth and pier. It changes no saved
+moorings or terrain. Where no safe corridor exists, or an optional model fails to load,
+trade remains available through Settlement. There is one bounded lazy model request per
+scene; absent visits add no model download to startup. Scene replacement invalidates late
+loads and owns cleanup of the model's geometry, material and texture.
+
+Technical checks include `tests/merchant-boat.test.mjs` and `tests/merchant-berth.test.mjs`.
+`node scripts/prepare-merchant-boat-review.mjs` writes disposable paused real-campaign saves
+under `scratch/merchant-boat-review-294`: just before arrival, mid-visit and just before
+departure. Import each in a separate QA tab and start the clock for lifecycle review.
+Physical iPhone/iPad interaction and device warmth remain owner acceptance checks.
+
+Asset provenance, fitting and the mobile budget are documented in [Merchant boat asset](../MERCHANT-BOAT-ASSET-294.md).

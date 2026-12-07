@@ -1,5 +1,8 @@
 import { FjordHdrLighting, loadHdrEnvironment } from './FjordHdrLighting';
 import { CommunityHearthLayer } from './CommunityHearthLayer';
+import { MerchantBoatLayer } from './MerchantBoatLayer';
+import { merchantBoatAsset } from './MerchantBoatAssets';
+import { findMerchantBerth, type MerchantBoatBerth } from './MerchantBerth';
 import { communityHearthObstacleBounds } from './CommunityHearthGeometry';
 import { WetLowlandLayer } from './WetLowlandLayer';
 import { MiningModelAsset } from './MiningModelAsset';
@@ -167,8 +170,12 @@ export function createFjordScene(options: {
     const wetLowlandLayer = new WetLowlandLayer(decorateMaterials, import.meta.env.BASE_URL);
     const miningLayer = new MiningLayer(new MiningModelAsset(import.meta.env.BASE_URL), decorateMaterials);
     const communityHearthLayer = new CommunityHearthLayer(import.meta.env.BASE_URL, decorateMaterials);
+    const merchantBoatLayer = new MerchantBoatLayer(import.meta.env.BASE_URL, decorateMaterials);
+    let merchantBerth: MerchantBoatBerth | null = null;
+    let merchantBerthWorld: typeof campaign.blueprint | undefined;
+    let merchantMooringKey = '';
     const scene = new Scene(), camera = new PerspectiveCamera(45, 1, .1, 2400);
-    scene.add(miningLayer.root, wetLowlandLayer.root, communityHearthLayer.root);
+    scene.add(miningLayer.root, wetLowlandLayer.root, communityHearthLayer.root, merchantBoatLayer.root);
     const targetGeometry = new RingGeometry(2.7, 3, 48);
     const targetMaterial = new MeshBasicMaterial({
         color: '#ffe09a', side: DoubleSide,
@@ -392,6 +399,8 @@ export function createFjordScene(options: {
     };
     const rebuildWorld = async (): Promise<void> => {
         if (inactive()) return;
+        merchantBoatLayer.reset();
+        merchantBerthWorld = undefined;
         stopWedding();
         wildlifeCamera.cancel('world-replaced');
         culture?.dispose();
@@ -632,6 +641,17 @@ export function createFjordScene(options: {
                         now: performance.now() / 1000,
                         active: session.running && !document.hidden && !!options.audio?.enabled });
                     const view = campaign.readProjection();
+                    const mooringKey = JSON.stringify(view.layout.mooring);
+                    if (merchantBerthWorld !== activeBlueprint || merchantMooringKey !== mooringKey) {
+                        merchantBerth = findMerchantBerth(campaign.blueprint, view.layout.mooring, merchantBoatAsset.hull);
+                        merchantBerthWorld = activeBlueprint;
+                        merchantMooringKey = mooringKey;
+                    }
+                    const visit = state.trade?.visit;
+                    void merchantBoatLayer.sync(visit ? { id: visit.id, profile: visit.profile,
+                        arrivalTick: visit.arrivalTick, departureTick: visit.departureTick } : null,
+                        session.personalHistoryEpoch + ':' + view.layout.geographyId, merchantBerth,
+                        state.time.winter * state.ticksPerWinter + state.time.tick);
                     islandMap.setExpeditions(inspectSpatialExpeditions(state).missions);
                     if (state.discovery && discoveryFog) {
                         knownTerrain = inspectClanDiscovery(state.discovery, state.clan.id);
@@ -970,6 +990,7 @@ export function createFjordScene(options: {
         updateCeremonyVisuals(culturalFrame ?? null, !document.hidden);
         layer!.updateConstruction(document.hidden ? 0 : delta);
         rivalScene?.advance(motionDelta, running && !document.hidden);
+        merchantBoatLayer.advance(motionDelta, running && !document.hidden);
         wildlife?.setHumans([...layer!.humanPositions(), ...(rivalScene?.humanPositions() ?? [])]);
         wildlife?.useCanonical(session.readSnapshot().wildlife, host.tickIntervalSeconds);
         wildlife?.advance(motionDelta, running, camera);
@@ -1054,6 +1075,7 @@ export function createFjordScene(options: {
             });
             canvas.dataset.islandMap = JSON.stringify(islandMap.inspect());
             canvas.dataset.mining = JSON.stringify(miningLayer.inspect());
+            canvas.dataset.merchantBoat = JSON.stringify(merchantBoatLayer.inspect());
             canvas.dataset.wetLowlands = JSON.stringify(wetLowlandLayer.inspect());
             canvas.dataset.motion = JSON.stringify(motion!.inspect());
             canvas.dataset.campfireEffect = JSON.stringify(fireVisual);
@@ -1184,6 +1206,7 @@ export function createFjordScene(options: {
         islandMap.dispose();
         miningLayer.dispose();
         communityHearthLayer.dispose();
+        merchantBoatLayer.dispose();
         wetLowlandLayer.dispose();
         targetGeometry.dispose(); targetMaterial.dispose();
         reducedMotion.removeEventListener('change', configureEffects);
@@ -1379,6 +1402,13 @@ export function createFjordScene(options: {
                 if (!person) throw new Error('A group member is not currently on the island.');
                 return [id, { x: person.position[0], z: person.position[2] }];
             }));
+        },
+        pickMerchant(x: number, y: number, pointerType: 'mouse' | 'touch' = 'mouse') {
+            if (inactive() || shared.transferring || activeBlueprint !== campaign.blueprint) return false;
+            const occluders = [world?.root, layer?.root, miningLayer.root, communityHearthLayer.root,
+                wetLowlandLayer.root, dressing?.root, rivalScene?.root, wildlife?.root]
+                .filter((root): root is NonNullable<typeof root> => !!root);
+            return merchantBoatLayer.pick(camera, x, y, canvas.getBoundingClientRect(), occluders, pointerType);
         },
         pickMine(x: number, y: number, pointerType: 'mouse'|'touch' = 'mouse') {
             return miningLayer.pick(camera, x, y, canvas.getBoundingClientRect(),pointerType);
