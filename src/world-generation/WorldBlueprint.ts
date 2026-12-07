@@ -143,7 +143,11 @@ export interface WorldBlueprint {
 
 export function freezeBlueprint<T>(value: T): T {
     if (value && typeof value === 'object' && !Object.isFrozen(value)) {
-        for (const child of Object.values(value)) freezeBlueprint(child);
+        // Terrain and navigation arrays contain up to hundreds of thousands of cells.
+        // Walk those arrays in place so freezing does not allocate a second cell list.
+        for (const child of Array.isArray(value) ? value : Object.values(value)) {
+            if (child && typeof child === 'object') freezeBlueprint(child);
+        }
         Object.freeze(value);
     }
     return value;

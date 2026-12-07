@@ -12,13 +12,14 @@ import { WildlifeCamera, wildlifeCameraPivot, wildlifeApproachMetres } from '../
 import { CameraObstacles } from '../camera/CameraObstacles';
 import { WildlifeCinematicView } from './WildlifeCinematicView';
 import { resolveWildlifeFocus } from '../lore/AttentionNavigation';
-import { Box3 } from 'three';
+import { Box3, Group, Line, Matrix4, Points, Sprite } from 'three';
 import { WeddingEnsemble } from './WeddingEnsemble';
 import { WeddingCamera } from './WeddingCamera';
 import { WeddingCinematicView } from './WeddingCinematicView';
 import { weddingAssets } from './WeddingAssets';
 import type { ForegroundTrack } from '../audio/ForegroundTrack';
 import { WildlifeLayer } from '../wildlife/WildlifeLayer';
+import { housingConstructionProfiles } from '../construction/BuildEnvelope';
 import { ConstructionGpuPreparation } from '../construction/ConstructionGpuPreparation';
 import { RivalScene } from './RivalScene';
 import { IslandMap } from './IslandMap';
@@ -39,12 +40,13 @@ import type { FjordEntity } from './FjordProjection';
 import { SelectionLabels } from './SelectionLabels';
 import { ProductionLabels } from './ProductionLabels';
 import type { SelectionLabel } from './SelectionLabels';
+import { modelTextureLabel } from '../config/GamePackageTextures';
 import { fjordTerrain, fjordSnowLine } from '../config/FjordTerrain';
 import { fjordPresentation } from '../config/FjordPresentation';
 import { fjordLighting } from '../config/FjordLighting';
-import { resolvePresentationQuality, type PresentationQuality } from '../config/PresentationQuality';
+import { resolvePresentationQuality, worldResidentDetail, type PresentationQuality } from '../config/PresentationQuality';
 import { Color, Vector2, Vector3, Plane, Raycaster, RingGeometry, MeshBasicMaterial, DoubleSide, Clock, PerspectiveCamera, Scene, Mesh, Texture } from 'three';
-import { AssetManager } from '../core/AssetManager';
+import { AssetManager, type AssetKey } from '../core/AssetManager';
 import { createRenderer } from '../core/Renderer';
 import { WorldLighting } from '../core/WorldLighting';
 import { SeasonTint } from '../world/SeasonTint';
@@ -58,6 +60,7 @@ import { FjordEntities } from './FjordEntities';
 import { fjordGroundWeights } from './FjordGround';
 import { dressingHomes } from './SettlementDressing';
 import { SettlementDressingLayer } from './SettlementDressingLayer';
+import { fjordHumanFactory } from '../characters/MeshyHuman';
 import { ResidentPortraitStudio } from '../characters/ResidentPortraitStudio';
 import type { PortraitRequest } from '../characters/CharacterPortraits';
 import type { PlaytestPerformance } from './PlaytestPerformance';
@@ -188,7 +191,16 @@ export function createFjordScene(options: {
     targetMarker.renderOrder = 1000; targetMarker.visible = false;
     scene.add(targetMarker);
 
-    const renderer = createRenderer(canvas);
+    const initialQuality = document.querySelector<HTMLSelectElement>('#fjord-quality')!.value as PresentationQuality;
+    const renderer = createRenderer(canvas, initialQuality);
+    // Warm-up draws are covered by the loading screen. A small drawing buffer still
+    // exercises the native programs, geometry and textures with the actual camera.
+    let warmupBuffer = initialQuality === 'low' && !!host.loading;
+    const sizeDrawingBuffer = (rect: DOMRect) => {
+        const scale = warmupBuffer ? Math.min(1, 64 / Math.max(1, rect.width, rect.height)) : 1;
+        renderer.setSize(Math.max(1, Math.round(rect.width * scale)),
+            Math.max(1, Math.round(rect.height * scale)), false);
+    };
     const hdr = new FjordHdrLighting(scene, document.querySelector<HTMLInputElement>('#fjord-hdr')!,
         document.querySelector<HTMLElement>('#fjord-hdr-status')!,
         signal => loadHdrEnvironment(renderer, import.meta.env.BASE_URL, signal));
@@ -203,12 +215,11 @@ export function createFjordScene(options: {
     canvas.addEventListener('webglcontextrestored', () => hdr.resume(), { signal: bindings.signal });
     const constructionGpu = new ConstructionGpuPreparation();
     renderer.localClippingEnabled = true;
-    const portraits = new ResidentPortraitStudio(renderer, undefined, undefined,
+    const textureQuality = query.get('originalModelTextures') === '1' ? 'standard' : initialQuality;
+    const humans = fjordHumanFactory(textureQuality);
+    const portraits = new ResidentPortraitStudio(renderer, undefined,
+        input => humans.create(input.dna, worldResidentDetail.lod, input.profile, input.presentation, input.face),
         operation => diagnostics ? diagnostics.draw(renderer, 'portrait', operation) : operation());
-    renderer.setPixelRatio(resolvePresentationQuality(
-        document.querySelector<HTMLSelectElement>('#fjord-quality')!.value as PresentationQuality,
-        document.querySelector<HTMLSelectElement>('#fjord-effects')!.value as EffectQuality,
-        devicePixelRatio, 'initial').pixelRatio);
     const controller = new RTSCameraController(camera, canvas, 'pan');
     const weddingCamera = new WeddingCamera(camera, controller, point => {
         const ground = world?.movement.heightAt(point.x, point.z);
@@ -590,18 +601,16 @@ export function createFjordScene(options: {
     };
 
     const initialize = async () => {
-        const textureQuality = query.get('originalModelTextures') === '1' ? 'standard' :
-            document.querySelector<HTMLSelectElement>('#fjord-quality')!.value as PresentationQuality;
         assets = new AssetManager(textureQuality);
-        canvas.dataset.modelTextures = textureQuality === 'low' ? '512px' : 'Original';
+        canvas.dataset.modelTextures = modelTextureLabel(textureQuality);
         if (host.loading) await host.loading.measure('assets-fetch-decode', () => assets!.loadForSimulation(event => {
             const loading = host.loading;
             if (!loading || loading.signal.aborted) return;
             loading.units('assets', event.completed, event.total, 'models');
             if (event.resource) loading.diagnostics.latestResource = loadResourceId(event.resource);
             if (event.error) loading.diagnostics.problem('asset-fallback', event.error, event.resource);
-        }));
-        else await assets.loadForSimulation();
+        }, 'on-demand'));
+        else await assets.loadForSimulation(undefined, 'on-demand');
         if (warmHomes) await assets.loadHomeLighting();
         host.loading?.check();
         if (inactive()) {
@@ -613,7 +622,7 @@ export function createFjordScene(options: {
                 host.loading?.diagnosticRun?.character(sample);
                 diagnostics?.span(sample.mode === 'synchronous' ? 'modelCpu' : 'modelWall', sample.durationMs);
             }, { enabled: () => !!host.loading?.diagnosticRun || !!diagnostics?.enabled }) : undefined;
-        models = new FjordModels(assets, preparation, decorateMaterials);
+        models = new FjordModels(assets, preparation, decorateMaterials, humans, textureQuality);
         layer = new FjordEntities(models, decorateMaterials, warmHomes ? assets.homeLightMaps : undefined);
         scene.add(layer.root);
 
@@ -733,8 +742,18 @@ export function createFjordScene(options: {
                     canvas.dataset.communityHearth = JSON.stringify(communityHearthLayer.inspect());
                     const nextStaticSignature = JSON.stringify([view.communityHearthSite, observedEntities
                         .filter(entity => ['building', 'household', 'longship'].includes(entity.kind))
-                        .map(entity => [entity.selectionKey, entity.asset, entity.transform, entity.plot])]);
+                        .map(entity => [entity.selectionKey, entity.asset, entity.terrainAsset, entity.transform, entity.plot])]);
                     if (nextStaticSignature !== staticSceneSignature) {
+                        const houses = new Set<string>();
+                        for (const entity of observedEntities) {
+                            if (entity.kind !== 'building' || !entity.transform) continue;
+                            houses.add(entity.asset);
+                            if (entity.terrainAsset) houses.add(entity.terrainAsset);
+                            // The longhouse upgrade is scaled against the authored homestead height.
+                            if (entity.asset === 'longhouse') houses.add('homestead');
+                        }
+                        await assets!.prepareHousing(houses);
+                        if (!current()) return;
                         wildlifeCamera.cancel('structures-changed');
                         staticSceneSignature = nextStaticSignature;
                         if (view.communityHearthSite) lighting!.includeWorldShadowBounds(communityHearthLayer.root);
@@ -913,7 +932,7 @@ export function createFjordScene(options: {
         const resize = () => {
             wildlifeCamera.cancel('viewport-changed');
             const rect = canvas.getBoundingClientRect();
-            renderer.setSize(rect.width, rect.height, false);
+            sizeDrawingBuffer(rect);
             camera.aspect = rect.width / Math.max(1, rect.height);
             camera.updateProjectionMatrix();
         };
@@ -929,7 +948,7 @@ export function createFjordScene(options: {
     };
     const clock = new Clock();
     let time = 0;
-    let cameraSignature = '';
+    const lastCameraWorld = new Matrix4(), lastCameraProjection = new Matrix4();
     let lastDiagnostics = 0, activeTime = 0, lastFrameMs = 0;
 
     const frame = (calendar: FjordCalendar, running: boolean) => {
@@ -1097,13 +1116,12 @@ export function createFjordScene(options: {
         }
         selectionLabels.update(camera, canvas.clientWidth, canvas.clientHeight);
         productionLabels.update(camera, canvas.clientWidth, canvas.clientHeight);
-        const signature = JSON.stringify({
-            world: camera.matrixWorld.toArray(),
-            projection: camera.projectionMatrix.toArray()
-        });
-        if (signature !== cameraSignature) {
-            cameraSignature = signature;
-            canvas.dataset.camera = signature;
+        if (!camera.matrixWorld.equals(lastCameraWorld) || !camera.projectionMatrix.equals(lastCameraProjection)) {
+            lastCameraWorld.copy(camera.matrixWorld);
+            lastCameraProjection.copy(camera.projectionMatrix);
+            canvas.dataset.camera = JSON.stringify({
+                world: lastCameraWorld.toArray(), projection: lastCameraProjection.toArray()
+            });
             canvas.dataset.cameraClearance = JSON.stringify(controller.inspectClearance());
         }
         lighting!.setFogViewDistance(campaignIslandPlan(campaign.blueprint) ?
@@ -1123,13 +1141,22 @@ export function createFjordScene(options: {
 
     const prepareGpu = async (loading: Pick<IslandLoading, 'stage' | 'measure' | 'check'> & Partial<Pick<IslandLoading, 'complete' | 'units'>>) => {
         loading.stage('Preparing FjordSide');
-        await loading.measure('construction-gpu-preparation', () => constructionGpu.prepare({
-            renderer, scene, models: models!, anchor: controller.focus.clone(),
-            check: () => loading.check(), yieldControl: yieldForInput
-        }));
+        await loading.measure('construction-gpu-preparation', async () => {
+            // Keep the first Hut/Farm Hut transition ready; later structures load with construction.
+            await assets!.prepareHousing(['hut', 'farmHut', 'farmHutTerrain']);
+            loading.check();
+            await constructionGpu.prepare({
+                renderer, scene, models: models!, anchor: controller.focus.clone(),
+                housingAssets: Object.keys(housingConstructionProfiles).filter(key => assets!.has(key as AssetKey)),
+                check: () => loading.check(), yieldControl: yieldForInput
+            });
+        });
+        const renderables: (Mesh | Line | Points | Sprite)[] = [];
         const textures = new Set<Texture>();
-        scene.traverse(node => {
-            if (!(node instanceof Mesh)) return;
+        scene.traverseVisible(node => {
+            if (!(node instanceof Mesh || node instanceof Line || node instanceof Points || node instanceof Sprite) ||
+                !node.layers.test(camera.layers)) return;
+            renderables.push(node);
             for (const material of Array.isArray(node.material) ? node.material : [node.material])
                 for (const value of Object.values(material)) if (value instanceof Texture) textures.add(value);
         });
@@ -1144,28 +1171,38 @@ export function createFjordScene(options: {
             }
         });
         loading.complete?.('textures');
-        await loading.measure('shader-compilation', () => renderer.compileAsync(scene, camera), { timeoutMs: 120_000 });
+        // Three compiles hidden descendants when passed a Scene. Supply its material
+        // traversal with the active objects, while the actual scene supplies lights and fog.
+        const visiblePrograms = new Group();
+        visiblePrograms.traverse = visit => renderables.forEach(visit);
+        await loading.measure('shader-compilation', () => renderer.compileAsync(visiblePrograms, camera, scene),
+            { timeoutMs: 120_000 });
         loading.complete?.('compile');
         await loading.measure('initial-gpu-upload-and-draws', async () => {
-            const meshes: Mesh[] = [];
-            scene.traverseVisible(node => { if (node instanceof Mesh) meshes.push(node); });
-            for (const mesh of meshes) mesh.visible = false;
+            // Batch buffer uploads without repeating an entire frame for each individual mesh.
+            // Layer masks allow a drawable parent and its children to prepare independently.
+            const batchSize = 12, total = Math.ceil(renderables.length / batchSize) + 1;
+            const masks = renderables.map(object => object.layers.mask);
+            for (const object of renderables) object.layers.mask = 0;
             let completed = 0;
-            loading.units?.('draws', 0, meshes.length + 1, 'draw batches', true);
+            loading.units?.('draws', 0, total, 'draw batches', true);
             try {
-                // Upload native geometry and first-use shadow programs in separate input turns.
-                // The opaque preview covers these preparation draws; final scene quality is unchanged.
-                for (const mesh of meshes) {
+                for (let first = 0; first < renderables.length; first += batchSize) {
+                    const end = Math.min(first + batchSize, renderables.length);
                     loading.check();
-                    mesh.visible = true;
+                    for (let i = first; i < end; i++) renderables[i].layers.mask = masks[i];
                     renderer.render(scene, camera);
-                    mesh.visible = false;
-                    loading.units?.('draws', ++completed, meshes.length + 1, 'draw batches', true);
+                    for (let i = first; i < end; i++) renderables[i].layers.mask = 0;
+                    loading.units?.('draws', ++completed, total, 'draw batches', true);
                     await yieldForInput();
                 }
-            } finally { for (const mesh of meshes) mesh.visible = true; }
+            } finally { renderables.forEach((object, i) => { object.layers.mask = masks[i]; }); }
+            if (warmupBuffer) {
+                warmupBuffer = false;
+                sizeDrawingBuffer(canvas.getBoundingClientRect());
+            }
             renderer.render(scene, camera);
-            loading.units?.('draws', ++completed, meshes.length + 1, 'draw batches', true);
+            loading.units?.('draws', ++completed, total, 'draw batches', true);
         });
         loading.complete?.('draws');
         if (loading instanceof IslandLoading) {

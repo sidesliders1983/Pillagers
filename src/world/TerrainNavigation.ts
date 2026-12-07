@@ -13,6 +13,8 @@ export function registerTerrainNavigation(mesh: Mesh, terrain: TerrainField) {
     const geometry = mesh.geometry, positions = geometry.getAttribute('position');
     if (!(positions instanceof BufferAttribute)) return;
     const gridVertices = (terrain.columns - 1) * (terrain.rows - 1) * 6;
+    const cornerVertices: Uint32Array | undefined = geometry.userData.terrainCornerVertices;
+    const cornerCount = cornerVertices?.length ?? positions.count;
     const positionVersion = positions.version;
     const inverse = new Matrix4(), localRay = new Ray();
     const a = new Vector3(), b = new Vector3(), c = new Vector3();
@@ -35,7 +37,7 @@ export function registerTerrainNavigation(mesh: Mesh, terrain: TerrainField) {
                 positions.version !== positionVersion || geometry.index !== index ||
                 index?.version !== indexVersion || geometry.drawRange.start !== drawStart ||
                 geometry.drawRange.count !== drawCount || JSON.stringify(geometry.groups) !== groups ||
-                positions.count < gridVertices ||
+                geometry.userData.terrainCornerVertices !== cornerVertices || cornerCount < gridVertices ||
                 Object.keys(geometry.morphAttributes).length || !material ||
                 Array.isArray(mesh.material) && mesh.material.some(value => value.side !== material.side))
                 return undefined;
@@ -44,9 +46,9 @@ export function registerTerrainNavigation(mesh: Mesh, terrain: TerrainField) {
             localRay.copy(ray).applyMatrix4(inverse.copy(mesh.matrixWorld).invert());
             let nearestDistance = Infinity;
             const triangle = (vertex: number) => {
-                a.fromBufferAttribute(positions, vertex);
-                b.fromBufferAttribute(positions, vertex + 1);
-                c.fromBufferAttribute(positions, vertex + 2);
+                a.fromBufferAttribute(positions, cornerVertices ? cornerVertices[vertex] : vertex);
+                b.fromBufferAttribute(positions, cornerVertices ? cornerVertices[vertex + 1] : vertex + 1);
+                c.fromBufferAttribute(positions, cornerVertices ? cornerVertices[vertex + 2] : vertex + 2);
                 const point = material.side === BackSide ? localRay.intersectTriangle(c, b, a, true, hit) :
                     localRay.intersectTriangle(a, b, c, material.side !== DoubleSide, hit);
                 if (!point) return false;
@@ -58,7 +60,7 @@ export function registerTerrainNavigation(mesh: Mesh, terrain: TerrainField) {
                 return true;
             };
             // The builder appends eight deep-sea continuation triangles outside the grid.
-            for (let vertex = gridVertices; vertex < positions.count; vertex += 3) triangle(vertex);
+            for (let vertex = gridVertices; vertex < cornerCount; vertex += 3) triangle(vertex);
             const { origin, direction } = localRay, { bounds, spacing, columns, rows } = terrain;
             let enter = 0, leave = Infinity;
             for (const [axis, minimum, maximum] of [

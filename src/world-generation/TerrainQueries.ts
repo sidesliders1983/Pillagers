@@ -37,16 +37,37 @@ export function createBlueprintSurface(world: Pick<WorldBlueprint, 'terrain' | '
     };
 }
 
-/** Shared mesh topology for rendering and subsequent coast extraction. Winding faces +Y. */
-export function terrainTriangles(terrain: TerrainField) {
-    const triangles: number[][] = [];
+/** Shared mesh topology for rendering and coast extraction. Winding faces +Y. */
+export function fillTerrainIndices(terrain: Pick<TerrainField, 'rows' | 'columns'>,
+    indices: Uint16Array | Uint32Array) {
+    let index = 0;
     for (let row = 0; row < terrain.rows - 1; row++) {
         for (let col = 0; col < terrain.columns - 1; col++) {
             const a = row * terrain.columns + col, b = a + terrain.columns;
-            const c = a + 1, d = b + 1;
-            triangles.push(...((row+col)%2 === 0 ? [[a,b,c],[c,b,d]] : [[a,b,d],[a,d,c]]));
+            const c = a + 1, d = b + 1, even = (row + col) % 2 === 0;
+            indices[index++] = a;
+            indices[index++] = b;
+            indices[index++] = even ? c : d;
+            indices[index++] = even ? c : a;
+            indices[index++] = even ? b : d;
+            indices[index++] = even ? d : c;
         }
     }
+    return index;
+}
+
+export function terrainIndices(terrain: TerrainField) {
+    const indices = new Uint32Array((terrain.rows - 1) * (terrain.columns - 1) * 6);
+    fillTerrainIndices(terrain, indices);
+    return indices;
+}
+
+/** Historical authoring API. Runtime mesh builders use the contiguous index stream. */
+export function terrainTriangles(terrain: TerrainField) {
+    const indices = terrainIndices(terrain);
+    const triangles: number[][] = [];
+    for (let i = 0; i < indices.length; i += 3)
+        triangles.push([indices[i], indices[i + 1], indices[i + 2]]);
     return triangles;
 }
 

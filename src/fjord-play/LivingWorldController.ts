@@ -1178,20 +1178,33 @@ export class LivingWorldController {
             a: this.agents.get(pair.a)!, b: this.agents.get(pair.b)!,
             clearance: this.radius(this.agents.get(pair.a)!) + this.radius(this.agents.get(pair.b)!),
         }));
-        a.detour = passConversation(a, a.path[0], pairs, residentMovementConfig, clearRoute) ??
-            passNeighbours(a, a.path[0], [...this.agents.values()].filter(other => {
-                if (other === a) return false;
-                // Ceremony and retained return corridors already have safe waypoints.
-                // Anticipate bodies on that segment, rather than beyond its next turn.
-                return !this.ownsGathering(a.key) || !this.clearsSegment(other, a, a.path[0],
-                    this.radius(a) + this.radius(other));
-            }).map(other => ({
-                x: other.x, z: other.z, radius: this.radius(other),
-                encounterEligible: this.social.eligible(this.encounterActor(a)) &&
-                    this.social.eligible(this.encounterActor(other)) && !this.social.blocked(a.key, other.key) &&
-                    this.social.approaching(this.encounterActor(a), this.encounterActor(other)),
-            })), residentMovementConfig, clearRoute,
-                point => this.bodyClearance(a, point)) ?? [];
+        const target = a.path[0];
+        const conversationRoute = passConversation(a, target, pairs, residentMovementConfig, clearRoute);
+        if (conversationRoute) {
+            a.detour = conversationRoute;
+            return;
+        }
+        const actor = this.encounterActor(a);
+        const eligible = this.social.eligible(actor);
+        const gathering = this.ownsGathering(a.key);
+        const neighbours = [];
+        for (const other of this.agents.values()) {
+            if (other === a) continue;
+            const radius = this.radius(other);
+            const clearance = actor.radius + radius + .2;
+            const lookAhead = clearance + residentMovementConfig.speed * residentMovementConfig.predictionSeconds;
+            // The passing corridor extends lookAhead units ahead and clearance to each side.
+            const dx = a.x - other.x, dz = a.z - other.z;
+            if (dx * dx + dz * dz > lookAhead * lookAhead + clearance * clearance) continue;
+            if (gathering && this.clearsSegment(other, a, target, actor.radius + radius)) continue;
+            const partner = eligible ? this.encounterActor(other) : undefined;
+            neighbours.push({ x: other.x, z: other.z, radius,
+                encounterEligible: !!partner && this.social.eligible(partner) &&
+                    !this.social.blocked(a.key, other.key) && this.social.approaching(actor, partner),
+            });
+        }
+        a.detour = passNeighbours(a, target, neighbours, residentMovementConfig, clearRoute,
+            point => this.bodyClearance(a, point)) ?? [];
     }
     private cattleEncounters() {
         const people = [...this.agents.values()].filter(a => a.kind === 'persona' && a.socialEnabled &&

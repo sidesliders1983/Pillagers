@@ -32,9 +32,11 @@ Use a running campaign for the local tones; pause retains only a quieter noise b
 Pan/orbit around the campfire, zoom out, use Map/Home, mute and background/return.
 Check both phone speakers and headphones; the quiet balance still needs listening.
 
-Ordinary URLs use the accepted nature/animal/village mix from committed public assets. Even with stored
-unmuted intent, a fresh page requires explicit Enable sound. No unrelated camera
-tap grants consent. Master, Ambience, World and Interface preferences live only
+Ordinary URLs use the published nature, animal and village sounds. New game and
+Continue campaign activate the mixer on the player's click or keyboard activation.
+The start menu stays quiet while browsing settings or saves. A saved Mute setting
+keeps playback off across visits. Enable sound is available in Settings.
+Mute, Master, Ambience, World and Interface preferences live only
 in `fjordside.audio.v1`, outside canonical campaign saves. Sound never advances time.
 
 ### iPhone silent-mode routing
@@ -47,7 +49,7 @@ or prove the root cause. The attachment SHA-256 is
 `f03e0086d5afb61fc240ef8e9cddbcd192fea4f325514c34fe95857b4d7de60b`.
 
 Safari's automatic Web Audio route can follow the ringer switch even with a running
-context. After explicit Enable sound, the owner now requests the optional
+context. When activating sound, the owner requests the optional
 `navigator.audioSession.type = 'playback'` before resuming. Unsupported or rejected
 routing falls back to ordinary Web Audio. World replacement preserves the route;
 application disposal restores the previous type if it still owns that setting.

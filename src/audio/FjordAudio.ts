@@ -26,7 +26,7 @@ type World = { alive: boolean; sources: readonly SoundEmitter[]; last: number; p
     camera?: SoundCamera; paused: boolean; listener?: ReturnType<Soundscape['update']>['listener'] };
 type PlaybackSession = { type: string };
 const preferenceKey = 'fjordside.audio.v1';
-const defaults: SoundPreferences = { muted: true, master: .5, ambience: .35, world: .55, interface: .35 };
+const defaults: SoundPreferences = { muted: false, master: .5, ambience: .35, world: .55, interface: .35 };
 
 /** Application-owned Web Audio context. Worlds own voices, never the context or campaign. */
 export class FjordAudio {
@@ -131,7 +131,7 @@ export class FjordAudio {
             if (!session) return;
             this.playbackSession ??= { session, previous: session.type };
             // Safari's default ambient route follows the iPhone ringer switch.
-            // Explicit Enable sound requests media playback, still suspended while hidden.
+            // Starting the game or enabling sound requests media playback.
             session.type = 'playback';
         } catch { /* Optional routing support must not prevent ordinary Web Audio playback. */ }
     }

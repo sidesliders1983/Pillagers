@@ -40,15 +40,23 @@ export function projectFjordGround(world: WorldBlueprint, entities: readonly Fjo
         const point = (i: number): Point2 => ({ x: bounds.minX + i % columns,
             z: bounds.minZ + Math.floor(i / columns) });
         const index = (p: Point2) => Math.round(p.z - bounds.minZ) * columns + Math.round(p.x - bounds.minX);
-        const cells = Array.from({ length: columns * rows }, (_, i) => {
+        // A village route usually visits only a small fraction of the island.
+        // Cache passability on first visit, preserving the original BFS ordering.
+        const cellCount = columns * rows;
+        const passability = new Uint8Array(cellCount);
+        const walkable = (i: number) => {
+            if (i < 0 || i >= cellCount) return false;
+            if (passability[i]) return passability[i] === 2;
             const p = point(i);
-            return Math.hypot(p.x - campfire.transform.x, p.z - campfire.transform.z) > campfire.obstacleRadius + .65 &&
+            const allowed = Math.hypot(p.x - campfire.transform.x, p.z - campfire.transform.z) > campfire.obstacleRadius + .65 &&
                 surface.surfaceHeightAt(p.x, p.z) >= world.waterLevel + suitability.walkingElevation &&
                 surface.slopeAt(p.x, p.z) <= suitability.walkingSlope &&
                 reservations.every(plot => !communityHearthContains(plot, p, 1.5)) &&
                 parcels.every(e => Math.abs(p.x - e.plot!.x) > e.plot!.halfWidth + .65 ||
                     Math.abs(p.z - e.plot!.z) > e.plot!.halfDepth + .65);
-        });
+            passability[i] = allowed ? 2 : 1;
+            return allowed;
+        };
         const door = (plot: FjordPlot) => {
             const preferred = { x: plot.x + Math.sin(plot.rotation) * (plot.halfDepth + 2),
                 z: plot.z + Math.cos(plot.rotation) * (plot.halfDepth + 2) };
@@ -62,22 +70,29 @@ export function projectFjordGround(world: WorldBlueprint, entities: readonly Fjo
             approaches.sort((a, b) => Math.hypot(a.x - preferred.x, a.z - preferred.z) -
                 Math.hypot(b.x - preferred.x, b.z - preferred.z));
             const approach = approaches.find(p => p.x >= bounds.minX && p.x <= bounds.maxX &&
-                p.z >= bounds.minZ && p.z <= bounds.maxZ && cells[index(p)]);
+                p.z >= bounds.minZ && p.z <= bounds.maxZ && walkable(index(p)));
             return index(approach ?? preferred);
         };
         const connected = new Map<number, string>();
-        for (let i = 0; i < cells.length; i++) {
-            const p = point(i);
-            if (cells[i] && Math.hypot(p.x - campfire.transform.x, p.z - campfire.transform.z) <= campfire.clearingRadius - 1)
-                connected.set(i, campfire.id);
+        const radius = campfire.clearingRadius - 1;
+        const cx = campfire.transform.x - bounds.minX, cz = campfire.transform.z - bounds.minZ;
+        for (let row = Math.max(0, Math.ceil(cz - radius)); row <= Math.min(rows - 1, cz + radius); row++) {
+            for (let col = Math.max(0, Math.ceil(cx - radius)); col <= Math.min(columns - 1, cx + radius); col++) {
+                const i = row * columns + col;
+                if (Math.hypot(col - cx, row - cz) <= radius && walkable(i)) connected.set(i, campfire.id);
+            }
         }
+        // Zero marks an unvisited cell. Reset only the visited cells between doors.
+        const parent = new Int32Array(cellCount);
+        const queue: number[] = [];
         for (const home of plots) {
+            for (const visited of queue) parent[visited] = 0;
+            queue.length = 0;
             const start = door(home.plot);
-            if (!cells[start])
+            if (!walkable(start))
                 continue;
-            const parent = new Int32Array(cells.length).fill(-1);
-            parent[start] = start;
-            const queue = [start];
+            parent[start] = start + 1;
+            queue.push(start);
             let end = -1;
             for (let cursor = 0; cursor < queue.length; cursor++) {
                 const i = queue[cursor];
@@ -89,16 +104,16 @@ export function projectFjordGround(world: WorldBlueprint, entities: readonly Fjo
                 const neighbors = [column > 0 ? i - 1 : -1, row < rows - 1 ? i + columns : -1,
                     column < columns - 1 ? i + 1 : -1, row > 0 ? i - columns : -1];
                 for (const next of neighbors) {
-                    if (next < 0 || !cells[next] || parent[next] !== -1)
+                    if (next < 0 || parent[next] !== 0 || !walkable(next))
                         continue;
-                    parent[next] = i;
+                    parent[next] = i + 1;
                     queue.push(next);
                 }
             }
             if (end < 0)
                 continue;
             const points: Point2[] = [];
-            for (let i = end;; i = parent[i]) {
+            for (let i = end;; i = parent[i] - 1) {
                 points.push(point(i));
                 if (i === start)
                     break;
@@ -117,23 +132,30 @@ export function projectFjordGround(world: WorldBlueprint, entities: readonly Fjo
 }
 /** Soil appears only at permanent parcels and their connecting paths. */
 export function fjordGroundWeights(world: WorldBlueprint, ground: FjordGround, grassPlots: readonly FjordPlot[] = []): number[] {
-    return world.terrain.heights.map((height, i) => {
-        if (height < world.waterLevel + suitability.walkingElevation)
-            return 0;
-        const x = world.terrain.bounds.minX + i % world.terrain.columns * world.terrain.spacing;
-        const z = world.terrain.bounds.minZ + Math.floor(i / world.terrain.columns) * world.terrain.spacing;
-        if (grassPlots.some(p => Math.abs(x - p.x) <= p.halfWidth && Math.abs(z - p.z) <= p.halfDepth))
-            return 0;
-        let weight = 0;
-        for (const { plot } of ground.plots) {
-            const distance = Math.max(Math.abs(x - plot.x) - plot.halfWidth, Math.abs(z - plot.z) - plot.halfDepth, 0);
-            weight = Math.max(weight, Math.max(0, 1 - distance));
+    const { bounds, heights, columns, rows, spacing } = world.terrain;
+    const weights = new Array<number>(heights.length).fill(0);
+    const visit = (center: Point2, halfWidth: number, halfDepth: number,
+        paint: (index: number, dx: number, dz: number) => void) => {
+        const firstCol = Math.max(0, Math.ceil((center.x - halfWidth - bounds.minX) / spacing));
+        const lastCol = Math.min(columns - 1, Math.floor((center.x + halfWidth - bounds.minX) / spacing));
+        const firstRow = Math.max(0, Math.ceil((center.z - halfDepth - bounds.minZ) / spacing));
+        const lastRow = Math.min(rows - 1, Math.floor((center.z + halfDepth - bounds.minZ) / spacing));
+        for (let row = firstRow; row <= lastRow; row++) for (let col = firstCol; col <= lastCol; col++) {
+            const index = row * columns + col;
+            if (heights[index] >= world.waterLevel + suitability.walkingElevation)
+                paint(index, bounds.minX + col * spacing - center.x, bounds.minZ + row * spacing - center.z);
         }
-        for (const path of ground.paths)
-            for (const p of path.points) {
-                const distance = Math.hypot(x - p.x, z - p.z);
-                weight = Math.max(weight, Math.max(0, 1 - distance / 1.5));
-            }
-        return weight;
-    });
+    };
+    for (const { plot } of ground.plots) {
+        visit(plot, plot.halfWidth + 1, plot.halfDepth + 1, (index, dx, dz) => {
+            const distance = Math.max(Math.abs(dx) - plot.halfWidth, Math.abs(dz) - plot.halfDepth, 0);
+            weights[index] = Math.max(weights[index], 1 - distance);
+        });
+    }
+    const paintPath = (index: number, dx: number, dz: number) => {
+        weights[index] = Math.max(weights[index], 1 - Math.hypot(dx, dz) / 1.5);
+    };
+    for (const path of ground.paths) for (const p of path.points) visit(p, 1.5, 1.5, paintPath);
+    for (const plot of grassPlots) visit(plot, plot.halfWidth, plot.halfDepth, index => { weights[index] = 0; });
+    return weights;
 }

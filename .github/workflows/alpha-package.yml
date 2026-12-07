@@ -29,7 +29,7 @@ jobs:
       - name: Compile the stamped public game
         env:
           ALPHA_SOURCE: ${{ steps.prepare.outputs.source }}
-        run: pnpm --dir "$ALPHA_SOURCE" run build
+        run: pnpm --dir "$ALPHA_SOURCE" run package:game --alpha
       - name: Seal output identity and hashes
         env:
           ALPHA_SOURCE: ${{ steps.prepare.outputs.source }}
@@ -40,4 +40,4 @@ jobs:
           path: ${{ steps.prepare.outputs.source }}/dist/
           if-no-files-found: error
           retention-days: 14
-          compression-level: 0
+          compression-level: 9

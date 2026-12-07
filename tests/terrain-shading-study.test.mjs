@@ -165,3 +165,74 @@ test('grassy grid corners remain continuous even where the saved rock influence 
                     'Canonical grass receives the shared normal rather than residual per-face faceting');
     } finally { disposeBlueprintTerrain(mesh); }
 });
+
+test('indexed island preserves smooth and exposed corners, sea joins and physical picks after wear updates', async () => {
+    const { Box3, Frustum, Matrix4, MeshStandardMaterial, PerspectiveCamera, Ray, Raycaster, Vector3 } = await import('three');
+    const { intersectNavigationTerrain } = load('../src/world/TerrainNavigation.ts');
+    const { updateBlueprintWear } = load('../src/world/BlueprintTerrain.ts');
+    const world = structuredClone(generateWorld({ seed: 17, environment: { version: 1 } }));
+    world.config.preset = 'island';
+    // Exercise both split rock corners and shared soft corners on a non-flat surface.
+    world.environment.primary = world.environment.primary.map((_, i) => i % 4 ? 'grass' : 'bedrock');
+    world.environment.fields.rockExposure.fill(.65);
+    const sources = new Map(['Ground037', 'Ground054', 'mossy_rock', 'grass_path_2'].map(id =>
+        [id, new MeshStandardMaterial({ name: id })]));
+    const original = createBlueprintTerrain(world, sources);
+    const indexed = createBlueprintTerrain(world, sources, 'none', undefined, 'zoned');
+    try {
+        const geometry = indexed.geometry, corners = geometry.userData.terrainCornerVertices;
+        assert.ok(geometry.attributes.position.count < original.geometry.attributes.position.count);
+        assert.equal(corners.length, original.geometry.attributes.position.count);
+        for (const name of ['position', 'normal', 'uv', 'uv1', 'color']) {
+            const reference = original.geometry.attributes[name], result = geometry.attributes[name];
+            for (let corner = 0; corner < corners.length; corner++)
+                for (let component = 0; component < reference.itemSize; component++)
+                    assert.ok(Math.abs(reference.getComponent(corner, component)
+                        - result.getComponent(corners[corner], component)) < 1e-6,
+                    name + ' differs at corner ' + corner);
+        }
+        const camera = new PerspectiveCamera(35, 1, .1, 200);
+        const point = new Vector3(), triangle = new Box3(), frustum = new Frustum();
+        const projection = new Matrix4(), position = geometry.attributes.position;
+        for (const x of [0, world.config.width * .65]) {
+            camera.position.set(x, 32, 0);
+            camera.lookAt(x, 0, 1);
+            camera.updateMatrixWorld();
+            frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+            const initial = {...geometry.drawRange};
+            let skipped = 0;
+            for (const group of geometry.groups) {
+                indexed.onBeforeRender(null, null, camera, geometry, null, group);
+                const range = geometry.drawRange;
+                for (let i = group.start; i < group.start + group.count; i += 3) {
+                    if (i >= range.start && i < range.start + range.count) continue;
+                    triangle.makeEmpty();
+                    for (let j = 0; j < 3; j++)
+                        triangle.expandByPoint(point.fromBufferAttribute(position, geometry.index.getX(i + j)));
+                    assert.equal(frustum.intersectsBox(triangle), false, 'Every omitted triangle lies outside the view');
+                    skipped++;
+                }
+                const colorRange = {...range};
+                indexed.onAfterRender(null, null, camera, geometry);
+                indexed.onBeforeShadow(null, null, camera, camera, geometry, null, group);
+                if (group === geometry.groups[0]) assert.deepEqual(geometry.drawRange, colorRange);
+                else assert.equal(geometry.drawRange.count, 0, 'Only the base casts terrain shadows');
+                indexed.onAfterShadow();
+                assert.deepEqual(geometry.drawRange, initial, 'Picking and subsequent cameras see the complete range');
+            }
+            assert.ok(skipped > 0);
+        }
+        for (const wear of [0, 1]) {
+            updateBlueprintWear(indexed, world.biomes.worn.map(() => wear));
+            assert.deepEqual(geometry.index.array.slice(0, corners.length), new geometry.index.array.constructor(corners));
+            const ray = new Ray(new Vector3(0, 500, 0), new Vector3(0, -1, 0));
+            const picked = intersectNavigationTerrain(indexed, ray, new Vector3());
+            const originalHit = new Raycaster(ray.origin, ray.direction).intersectObject(original)[0].point;
+            assert.ok(picked.distanceTo(originalHit) < 1e-8);
+        }
+    } finally {
+        disposeBlueprintTerrain(original);
+        disposeBlueprintTerrain(indexed);
+        for (const material of sources.values()) material.dispose();
+    }
+});

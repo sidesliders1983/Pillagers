@@ -10,6 +10,7 @@ interface PreparationOptions {
     renderer: WebGLRenderer;
     scene: Scene;
     models: FjordModels;
+    housingAssets?: readonly string[];
     anchor: Vector3;
     check(): void;
     yieldControl(): Promise<void>;
@@ -82,7 +83,7 @@ export class ConstructionGpuPreparation {
         };
         scene.add(this.root);
         try {
-            for (const asset of Object.keys(housingConstructionProfiles)) {
+            for (const asset of options.housingAssets ?? Object.keys(housingConstructionProfiles)) {
                 const upload = asset === 'hut' || asset === 'farmHut';
                 for (const mode of ['complete', 'old-fade', 'target'] as const) {
                     check();

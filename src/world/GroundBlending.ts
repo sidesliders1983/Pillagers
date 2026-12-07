@@ -1,5 +1,5 @@
 import { terrainGradientAt } from '../world-generation/TerrainQueries';
-import { BufferGeometry, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, ClampToEdgeWrapping } from 'three';
+import { BufferAttribute, BufferGeometry, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, ClampToEdgeWrapping } from 'three';
 import { sampleEnvironment } from '../world-generation/EnvironmentZoning';
 import type { WorldBlueprint } from '../world-generation/WorldBlueprint';
 
@@ -67,28 +67,52 @@ export function indexGroundLayers(...args: Parameters<typeof groundLayerIndexSte
     for (const _ of groundLayerIndexSteps(...args)) { /* Synchronous contract for live wear updates. */ }
 }
 export function* groundLayerIndexSteps(geometry: BufferGeometry, world: WorldBlueprint, masks: DataTexture[]) {
-    const count = geometry.getAttribute('position').count;
+    const vertexCount = geometry.getAttribute('position').count;
+    const cornerVertices: Uint32Array | undefined = geometry.userData.terrainCornerVertices;
+    const count = cornerVertices?.length ?? vertexCount;
     const { columns, rows } = world.terrain;
     const gridVertices = (columns - 1) * (rows - 1) * 6;
-    const indices: number[] = [];
-    geometry.clearGroups();
-    for (let layer = 0; layer < masks.length; layer++) {
-        const start = indices.length;
+    const quadCount = gridVertices / 6;
+    const apronCount = count - gridVertices;
+    const visible = new Uint8Array(quadCount);
+    const lengths = masks.map(() => apronCount);
+    lengths[0] += gridVertices;
+    // At most seven material layers. Keep one visibility byte per quad so the
+    // final index can be allocated exactly once, including sparse detail layers.
+    for (let layer = 1; layer < masks.length; layer++) {
         const data = masks[layer].image.data!;
-        for (let row = 0; row < rows - 1; row++) for (let col = 0; col < columns - 1; col++) {
-            if (col === 0 && row % 8 === 0) yield;
-            const sample = row * columns + col;
-            // All four corners matter: the unused corner of a triangle still affects bilinear alpha.
-            if (layer > 0 && [sample, sample + 1, sample + columns, sample + columns + 1]
-                .every(index => data[index * 4 + 1] === 0)) continue;
-            const vertex = (row * (columns - 1) + col) * 6;
-            for (let offset = 0; offset < 6; offset++) indices.push(vertex + offset);
+        for (let row = 0; row < rows - 1; row++) {
+            if (row % 8 === 0) yield;
+            for (let col = 0; col < columns - 1; col++) {
+                const green = (row * columns + col) * 4 + 1;
+                if (data[green] || data[green + 4] || data[green + columns * 4] ||
+                    data[green + columns * 4 + 4]) {
+                    visible[row * (columns - 1) + col] |= 1 << layer;
+                    lengths[layer] += 6;
+                }
+            }
         }
-        // Preserve the eight deep-sea continuation triangles with their existing clamped masks.
-        for (let vertex = gridVertices; vertex < count; vertex++) indices.push(vertex);
-        const length = indices.length - start;
-        if (length > 0) geometry.addGroup(start, length, layer);
     }
+    const length = lengths.reduce((sum, size) => sum + size, 0);
+    const indices = vertexCount < 65536 ? new Uint16Array(length) : new Uint32Array(length);
+    let offset = 0;
+    for (let layer = 0; layer < masks.length; layer++) {
+        for (let quad = 0; quad < quadCount; quad++) {
+            if (quad % 8192 === 0) yield;
+            if (layer && !(visible[quad] & (1 << layer))) continue;
+            for (let corner = quad * 6; corner < quad * 6 + 6; corner++)
+                indices[offset++] = cornerVertices ? cornerVertices[corner] : corner;
+        }
+        for (let corner = gridVertices; corner < count; corner++)
+            indices[offset++] = cornerVertices ? cornerVertices[corner] : corner;
+    }
+    // Publish groups and indices together after the last yield on live wear updates.
+    geometry.clearGroups();
+    let start = 0;
+    lengths.forEach((size, layer) => {
+        if (size) geometry.addGroup(start, size, layer);
+        start += size;
+    });
     const previous = geometry.getIndex();
     if (previous && previous.count >= indices.length) {
         previous.array.set(indices);
@@ -96,7 +120,7 @@ export function* groundLayerIndexSteps(geometry: BufferGeometry, world: WorldBlu
     } else {
         // Release a superseded GPU index buffer before growing it on an occasional wear update.
         if (previous) geometry.dispose();
-        geometry.setIndex(indices);
+        geometry.setIndex(new BufferAttribute(indices, 1));
     }
     geometry.setDrawRange(0, indices.length);
 }

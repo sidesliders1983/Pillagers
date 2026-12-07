@@ -53,7 +53,7 @@ const { createCampaignIsland, campaignIslandPlan, islandRecipe } = load('fjord-p
 const { SharedSettlement, inspectSettlementSave } = load('play/SharedSettlement');
 const { newFjordScenario } = load('fjord-play/FjordScenario');
 const { heightfieldNormalSteps } = load('world/TerrainShading');
-const { terrainTriangles } = load('world-generation/TerrainQueries');
+const { terrainIndices } = load('world-generation/TerrainQueries');
 const { fjordSnowLine, fjordTerrain } = load('config/FjordTerrain');
 const { planRoute, routeLength } = load('simulation/SpatialExpeditions');
 const previous = JSON.parse(await readFile('scratch/island-seed-expansion/run-1/results/' + seed + '.json', 'utf8'));
@@ -147,7 +147,7 @@ const connectedRoute = siteRoutes(freeNav, approach(plan.center))(approach(world
 assert.ok(connectedRoute.length, 'Built home and actual nature exclusions must retain a connected rival region');
 
 const newLine = fjordSnowLine(world), oldLine = newLine + 5;
-const triangles = terrainTriangles(world.terrain);
+const triangles = terrainIndices(world.terrain);
 const steps = heightfieldNormalSteps(world, triangles);
 let step = steps.next();
 while (!step.done) step = steps.next();

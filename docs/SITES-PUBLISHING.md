@@ -69,6 +69,18 @@ a stored short-lived credential or an earlier task's filesystem.
 6. Verify successful deployment, anonymous access and `/site-version.json`. Only then update
    `last_published_commit` in `.openai/site-source.json` to the upstream commit.
 
+## Compact alpha package
+
+The Alpha package workflow validates the source assets, compiles the game routes and seals the
+compact static directory. The hosting step checks its original build identity and hashes.
+Compact alpha payloads include `game-package.json`. Their character reconstruction proof runs
+on the exact source snapshot and the publisher checks the SHA-256 of every shipped character
+representation. The native loader and the direct fallback use the same verified Human LOD2 GLB.
+
+The local `pnpm run package:game` command builds the same route and asset profile and writes a
+ZIP and static directory under `artifacts/`. It verifies each versioned island against its
+canonical JSON hash. Older sealed alpha packages retain their original publication procedure.
+
 ## Prepared-model publication policy
 
 The publisher checks original and prepared lengths/SHA-256 identities, then

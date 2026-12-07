@@ -35,6 +35,7 @@ export function organizeCampaignEntry(
     root: HTMLElement,
     audio: HTMLElement,
     performanceSetting: HTMLElement,
+    startAudio: () => void,
     saveDetails?: string,
 ): void {
     const find = (selector: string) => root.querySelector<HTMLElement>(selector)!;
@@ -96,6 +97,9 @@ export function organizeCampaignEntry(
     newMenuButton.type = 'button';
     newMenuButton.dataset.startView = 'new';
     newMenuButton.textContent = 'New game';
+    // Keep browser audio activation inside the native click, before campaign loading awaits.
+    for (const action of [newMenuButton, continueButton, newButton, replayButton])
+        action.addEventListener('click', startAudio);
     decorateAction(continueButton, 'Continue campaign', 'ship', 'Return to your saved settlement.');
     decorateAction(newMenuButton, 'New game', 'work', 'Start a new settlement.');
     decorateAction(loadButton, 'Load game', 'book', 'Open a saved campaign or file.');

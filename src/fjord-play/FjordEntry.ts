@@ -232,7 +232,8 @@ export async function runFjordEntry(ports: EntryPorts = {
                     const details = selected ? context.textContent! : undefined;
                     context.textContent = selected ? `${summary!.season} ${summary!.year} · Saved campaign` :
                         sources.candidates.length ? 'Choose Load game to return to a saved campaign.' : 'Begin a new campaign.';
-                    organizeCampaignEntry(content, audioControls.root, diagnostics.settings(), details);
+                    organizeCampaignEntry(content, audioControls.root, diagnostics.settings(),
+                        () => { void audio.restoreFromGesture(); }, details);
                     content.querySelector('[data-start-audio]')!.append(motion.settings);
                 }
                 const choice = bypass === 'handoff' || bypass === 'recovery' || bypass === 'qa-continue' ?

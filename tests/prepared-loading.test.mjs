@@ -121,3 +121,19 @@ test('unpublished lab sources keep original byte verification; inflation enforce
     await assert.rejects(unpackPreparedBytes(compressed, bytes.length + 1), /incomplete/);
     assert.deepEqual(Buffer.from(await unpackPreparedBytes(compressed, bytes.length)), bytes);
 });
+
+test('indexed native bindings give every LOD the exact original correspondences and metadata', async () => {
+    const { preparedCharacterCatalog } = load('../src/characters/PreparedCharacterCatalog.ts');
+    const { parseCharacterBinding } = load('../src/characters/PreparedCharacterBytes.ts');
+    const entries = preparedCharacterCatalog.entries.filter(entry => entry.bindingLods);
+    assert.ok(entries.some(entry => entry.originalPath.endsWith('/long-2.binding.json')));
+    for (const entry of entries) {
+        const bytes = await readFile(new URL('../public' + entry.originalPath, import.meta.url));
+        const full = JSON.parse(bytes.toString('utf8'));
+        const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+        for (const lod of [0, 1, 2]) {
+            assert.deepEqual(parseCharacterBinding(buffer, entry.originalSha256, lod),
+                {...full, lods: {[lod]: full.lods[lod]}}, entry.originalPath + ' LOD ' + lod);
+        }
+    }
+});

@@ -40,14 +40,23 @@ export async function inspectModel(bytes) {
 }
 
 /** Replace image ranges only. Meshopt payloads, accessors, animation and source identity stay intact. */
-export async function compactTextures(bytes, maximumPixels) {
+export async function compactTextures(bytes, maximumPixels, { materialMapPixels = maximumPixels } = {}) {
     const original = readGlb(bytes);
     const document = structuredClone(original.document);
+    const materialMaps = new Set();
+    for (const material of document.materials ?? []) {
+        for (const info of [material.normalTexture, material.pbrMetallicRoughness?.metallicRoughnessTexture]) {
+            if (!info) continue;
+            const texture = document.textures[info.index];
+            materialMaps.add(texture.extensions?.EXT_texture_webp?.source ?? texture.source);
+        }
+    }
     const replacements = [];
-    for (const image of document.images ?? []) {
+    for (const [imageIndex, image] of (document.images ?? []).entries()) {
         const view = document.bufferViews[image.bufferView];
         const data = viewBytes(original, view);
-        const replacement = await sharp(data).resize({ width: maximumPixels, height: maximumPixels,
+        const pixels = materialMaps.has(imageIndex) ? materialMapPixels : maximumPixels;
+        const replacement = await sharp(data).resize({ width: pixels, height: pixels,
             fit: 'inside', withoutEnlargement: true }).webp({ lossless: true, effort: 4 }).toBuffer();
         replacements.push({ index: image.bufferView, start: view.byteOffset ?? 0,
             end: aligned((view.byteOffset ?? 0) + view.byteLength), data: replacement });

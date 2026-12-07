@@ -44,15 +44,17 @@ test('Low selects compact models by default and preserves Standard and unrelated
         'game-assets/human/Human_LOD2.glb');
 });
 
-test('the real AssetManager uses compact Low files by default and retains original Standard/Lab files', async () => {
+test('the real AssetManager preserves quality, loads campaign houses on demand, and shares concurrent upgrades', async () => {
     const nativeRequire = createRequire(import.meta.url);
-    const { Group, Mesh, BoxGeometry, MeshStandardMaterial } = nativeRequire('three');
+    const { Group, Mesh, BoxGeometry, MeshStandardMaterial, Texture } = nativeRequire('three');
     const requested = [];
+    let failedPath;
     class Loader {
         setDRACOLoader() { return this; }
         setMeshoptDecoder() { return this; }
         async loadAsync(path) {
             requested.push(path);
+            if (path === failedPath) throw new Error('House unavailable');
             const scene = new Group();
             scene.add(new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial()));
             return { scene };
@@ -66,13 +68,17 @@ test('the real AssetManager uses compact Low files by default and retains origin
     }).outputText;
     const module = { exports: {} };
     new Function('require', 'module', 'exports', compiled)(name => {
+        if (name === 'three') return { ...nativeRequire('three'), TextureLoader: class { async loadAsync() { return new Texture(); } } };
         if (name.endsWith('/GLTFLoader.js')) return { GLTFLoader: Loader };
         if (name.endsWith('/DRACOLoader.js')) return { DRACOLoader: Draco };
         if (name.endsWith('/meshopt_decoder.module.js')) return { MeshoptDecoder: {} };
         return name.startsWith('.') ? load('../src/core/' + name + '.ts') : nativeRequire(name);
     }, module, module.exports);
     const savedFetch = globalThis.fetch;
-    globalThis.fetch = async () => new Response(readFileSync('public/game-assets/houses/manifest.json'));
+    const lightFixture = { windows: [], bindings: [{ node: '', triangleCount: 12, triangles: [0] }] };
+    globalThis.fetch = async path => path.includes('/lights/')
+        ? Response.json({ assets: { homestead: lightFixture, longhouse: lightFixture, farmHut: lightFixture } })
+        : new Response(readFileSync('public/game-assets/houses/manifest.json'));
     try {
         for (const quality of ['low', 'standard', undefined]) {
             requested.length = 0;
@@ -85,6 +91,31 @@ test('the real AssetManager uses compact Low files by default and retains origin
                 quality === 'low' ? 12 : 0);
             assert.ok(requested.includes('/play/terrain/boulder.glb'));
             assets.dispose();
+
+            requested.length = 0;
+            const campaign = new module.exports.AssetManager(quality);
+            await campaign.loadForSimulation(undefined, 'on-demand');
+            await campaign.loadHomeLighting();
+            const file = source => '/play/' + modelTexturePath(source, quality ?? 'standard');
+            for (const source of compactModelSources.filter(source => source.includes('/houses/')))
+                assert.ok(!requested.includes(file(source)), source);
+            const farm = file('game-assets/houses/farm-hut.glb');
+            await Promise.all([campaign.prepareHousing(['farmHut', 'farmHutTerrain']),
+                campaign.prepareHousing(['farmHut', 'farmHutTerrain'])]);
+            assert.equal(requested.filter(path => path === farm).length, 1);
+            const first = campaign.get('farmHut');
+            assert.ok(first.getObjectByProperty('isMesh', true).geometry.hasAttribute('uv1'));
+            assert.equal(campaign.get('farmHut').getObjectByProperty('isMesh', true).geometry,
+                first.getObjectByProperty('isMesh', true).geometry);
+            assert.ok(campaign.homeLightMaps.has('farmHut'));
+            assert.ok(campaign.has('farmHutTerrain'));
+            assert.ok(!campaign.has('greatHall'));
+            failedPath = file('game-assets/houses/smith-hut.glb');
+            await campaign.prepareHousing(['smithHut']);
+            assert.equal(campaign.get('smithHut').userData.placeholder, true);
+            assert.equal(campaign.diagnostics.length, 1);
+            failedPath = undefined;
+            campaign.dispose();
         }
     } finally { globalThis.fetch = savedFetch; }
 });

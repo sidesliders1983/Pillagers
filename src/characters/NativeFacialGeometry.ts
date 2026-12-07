@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, Matrix3, SkinnedMesh, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Matrix3, SkinnedMesh, Vector3 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { facialAxes, type FacialAxis, type FacialShapeV1 } from './FacialIdentity';
@@ -78,40 +78,33 @@ function prepareGeometry(mesh: SkinnedMesh): BufferGeometry {
     geometry.morphAttributes.position = [];
     geometry.morphAttributes.normal = [];
     const baseline = new Float32Array(positions.count * 3);
-    const sourcePoints: Vector3[] = [];
+    const sourcePoints = new Float64Array(baseline.length);
+    const point = new Vector3(), delta = new Vector3();
     for (let index = 0; index < positions.count; index++) {
-        baseline.set([positions.getX(index), positions.getY(index), positions.getZ(index)], index * 3);
-        sourcePoints.push(mesh.getVertexPosition(index, new Vector3()));
+        point.fromBufferAttribute(positions, index).toArray(baseline, index * 3);
+        mesh.getVertexPosition(index, point).toArray(sourcePoints, index * 3);
     }
     const normalGeometry = new BufferGeometry();
     normalGeometry.setIndex(original.index);
-    normalGeometry.setAttribute('position', new Float32BufferAttribute(baseline, 3));
+    const deformed = baseline.slice();
+    normalGeometry.setAttribute('position', new BufferAttribute(deformed, 3));
     normalGeometry.computeVertexNormals();
-    const baseNormals = normalGeometry.getAttribute('normal').clone();
+    const normals = normalGeometry.getAttribute('normal').array;
+    const baseNormals = normals.slice();
     for (const axis of nativeFacialAxes) {
         const deltas = new Float32Array(baseline.length);
-        const deformed = baseline.slice();
         for (let index = 0; index < positions.count; index++) {
-            const delta = nativeFacialOffset(sourcePoints[index], axis).applyMatrix3(inverse);
-            deltas.set(delta.toArray(), index * 3);
-            for (let component = 0; component < 3; component++) {
-                deformed[index * 3 + component] += deltas[index * 3 + component];
-            }
+            point.fromArray(sourcePoints, index * 3);
+            nativeFacialOffset(point, axis, delta).applyMatrix3(inverse).toArray(deltas, index * 3);
         }
-        const position = new Float32BufferAttribute(deltas, 3);
+        for (let i = 0; i < baseline.length; i++) deformed[i] = baseline[i] + deltas[i];
+        const position = new BufferAttribute(deltas, 3);
         position.name = axis;
         geometry.morphAttributes.position.push(position);
-        normalGeometry.setAttribute('position', new Float32BufferAttribute(deformed, 3));
         normalGeometry.computeVertexNormals();
-        const changed = normalGeometry.getAttribute('normal');
-        const normals = new Float32Array(deltas.length);
-        for (let index = 0; index < changed.count; index++) {
-            for (let component = 0; component < 3; component++) {
-                normals[index * 3 + component] = changed.getComponent(index, component)
-                    - baseNormals.getComponent(index, component);
-            }
-        }
-        geometry.morphAttributes.normal.push(new Float32BufferAttribute(normals, 3));
+        const differences = new Float32Array(normals.length);
+        for (let i = 0; i < normals.length; i++) differences[i] = normals[i] - baseNormals[i];
+        geometry.morphAttributes.normal.push(new BufferAttribute(differences, 3));
     }
     // This temporary CPU helper never owns the source's shared index buffer.
     normalGeometry.setIndex(null);
@@ -125,7 +118,7 @@ function prepareGeometry(mesh: SkinnedMesh): BufferGeometry {
 }
 
 /** One lazily prepared geometry per original LOD, never a unique body per resident. */
-export function nativeFacialSource(source: GLTF): GLTF {
+export function nativeFacialSource(source: Pick<GLTF, 'scene' | 'animations'>) {
     const scene = clone(source.scene) as GLTF['scene'];
     let skins = 0;
     scene.traverse(node => {
@@ -136,7 +129,57 @@ export function nativeFacialSource(source: GLTF): GLTF {
         mesh.updateMorphTargets();
     });
     if (skins !== 1) throw new Error('Facial identity requires the audited single native body skin.');
-    return { ...source, scene };
+    return { scene, animations: source.animations };
+}
+
+/** Freeze a resident's current face after all garment cuts and rim welds. The
+ * shared native geometry stays available for socket evaluation and future refits. */
+export function bakeNativeFacialGeometry(source: BufferGeometry, weights: readonly number[], owned: boolean) {
+    if (!source.morphTargetsRelative || source.morphAttributes.position?.length !== nativeFacialAxes.length ||
+        source.morphAttributes.normal?.length !== nativeFacialAxes.length || weights.length !== nativeFacialAxes.length)
+        throw new Error('Facial baking requires the audited native relative position and normal targets.');
+    const geometry = owned ? source : new BufferGeometry();
+    if (!owned) {
+        geometry.name = source.name;
+        if (source.index) geometry.setIndex(source.index.clone());
+        const buffers = {};
+        for (const [name, attribute] of Object.entries(source.attributes))
+            if (name !== 'position' && name !== 'normal' && name !== 'joints_1' && name !== 'weights_1')
+                geometry.setAttribute(name, attribute.clone(buffers));
+        geometry.groups = source.groups.map(group => ({ ...group }));
+        geometry.setDrawRange(source.drawRange.start, source.drawRange.count);
+    }
+    for (const name of ['position', 'normal'] as const) {
+        const base = source.getAttribute(name);
+        // A completed coverage cut owns packed float positions and normals; fold the
+        // face into those arrays in place. The factory's shared source is read-only.
+        const inPlace = owned && !('data' in base) && !base.normalized && base.array instanceof Float32Array;
+        const baked = inPlace ? base.array as Float32Array : new Float32Array(base.count * 3);
+        if (!inPlace) for (let vertex = 0; vertex < base.count; vertex++)
+            for (let component = 0; component < 3; component++)
+                baked[vertex * 3 + component] = base.getComponent(vertex, component);
+        for (const [axis, delta] of source.morphAttributes[name]!.entries()) {
+            const influence = Math.fround(weights[axis]);
+            if (influence === 0) continue;
+            if (!('data' in delta) && !delta.normalized && delta.array instanceof Float32Array) {
+                for (let i = 0; i < baked.length; i++) baked[i] += Math.fround(delta.array[i] * influence);
+            } else {
+                for (let vertex = 0; vertex < base.count; vertex++)
+                    for (let component = 0; component < 3; component++)
+                        baked[vertex * 3 + component] += Math.fround(delta.getComponent(vertex, component) * influence);
+            }
+        }
+        if (inPlace) base.needsUpdate = true;
+        else geometry.setAttribute(name, new BufferAttribute(baked, 3));
+    }
+    // Three.js skinning uses the four native skinIndex/skinWeight influences.
+    // The audited source retains its secondary export channels for future refits.
+    geometry.deleteAttribute('joints_1');
+    geometry.deleteAttribute('weights_1');
+    geometry.morphAttributes = {};
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    return geometry;
 }
 
 /** Existing module fitting owns these buffers. Apply the same bind-space field

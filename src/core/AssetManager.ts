@@ -12,6 +12,11 @@ import { homeLightGeometry } from '../world/HomeLightGeometry';
 import { modelTexturePath } from '../config/ModelTextureAssets';
 import type { PresentationQuality } from '../config/PresentationQuality';
 export type AssetKey = keyof typeof registry | keyof typeof generatedHouseFiles | NatureAssetKey | 'tent' | 'stoneCampfire';
+interface ModelEntry { key: AssetKey; url: string; authored: boolean }
+type HomeLightSource = {
+    bindings: { node: string; triangleCount: number; triangles: number[] }[];
+    windows: { position: number[]; outward: number[] }[];
+};
 export interface AssetPreparationProgress {
     completed: number;
     total: number;
@@ -24,30 +29,34 @@ export class AssetManager {
         return import.meta.env.BASE_URL + modelTexturePath(path, this.quality);
     }
     readonly homeLightMaps = new Map<string, Texture>();
+    private homeLightSources: Record<string, HomeLightSource> = {};
+    private bindHomeGeometry(key: string, root: Group) {
+        const source = this.homeLightSources[key];
+        if (!source || root.userData.homeLightWindows || root.userData.placeholder) return;
+        root.traverse(node => {
+            if (!(node instanceof Mesh)) return;
+            const binding = source.bindings.find(entry => entry.node === node.name);
+            if (!binding || (node.geometry.index?.count ?? node.geometry.getAttribute('position').count) !== binding.triangleCount * 3)
+                throw new Error('Home light surfaces do not match ' + key + '/' + node.name);
+            const original = node.geometry;
+            node.geometry = homeLightGeometry(original, binding.triangles);
+            original.dispose();
+        });
+        root.userData.homeLightWindows = source.windows;
+    }
     async loadHomeLighting() {
         const loader = new TextureLoader();
         const response = await fetch(import.meta.env.BASE_URL + 'game-assets/houses/lights/manifest.json');
         if (!response.ok) throw new Error('Home light surface manifest is missing.');
-        const manifest = await response.json() as { assets: Record<string, { bindings:
-            { node: string; triangleCount: number; triangles: number[] }[];
-            windows: { position: number[]; outward: number[] }[] }> };
+        const manifest = await response.json() as { assets: Record<string, HomeLightSource> };
+        this.homeLightSources = manifest.assets;
         await Promise.all(supportedHomeLights.map(async key => {
             const texture = await loader.loadAsync(import.meta.env.BASE_URL + 'game-assets/houses/lights/' + key + '.png');
             texture.flipY = false; // Same glTF UV orientation as the authored atlas.
             texture.channel = 1;
             this.homeLightMaps.set(key, texture);
-            const root = this.models.get(key)!;
-            if (root.userData.placeholder) return;
-            root.userData.homeLightWindows = manifest.assets[key].windows;
-            root.traverse(node => {
-                if (!(node instanceof Mesh)) return;
-                const binding = manifest.assets[key].bindings.find(entry => entry.node === node.name);
-                if (!binding || (node.geometry.index?.count ?? node.geometry.getAttribute('position').count) !== binding.triangleCount * 3)
-                    throw new Error('Home light surfaces do not match ' + key + '/' + node.name);
-                const original = node.geometry;
-                node.geometry = homeLightGeometry(original, binding.triangles);
-                original.dispose();
-            });
+            const root = this.models.get(key);
+            if (root) this.bindHomeGeometry(key, root);
         }));
     }
     readonly windowMaterials:MeshStandardMaterial[]=[];
@@ -57,9 +66,28 @@ export class AssetManager {
     private loader = new GLTFLoader().setDRACOLoader(this.draco).setMeshoptDecoder(MeshoptDecoder);
     readonly diagnostics: string[] = [];
     private tolerant = false;
-    async loadForSimulation(progress?: (event: AssetPreparationProgress) => void) {
+    private deferredHomes = new Map<string, ModelEntry>();
+    private pendingHomes = new Map<string, Promise<void>>();
+    async prepareHousing(keys: Iterable<string>) {
+        const pending = [];
+        for (const key of new Set(keys)) {
+            const entry = this.deferredHomes.get(key);
+            if (!entry || this.models.has(entry.key)) continue;
+            let load = this.pendingHomes.get(key);
+            if (!load) {
+                load = this.loadModel(entry).catch(error => {
+                    if (!this.tolerant) throw error;
+                    this.fallback(entry.key, error);
+                }).finally(() => this.pendingHomes.delete(key));
+                this.pendingHomes.set(key, load);
+            }
+            pending.push(load);
+        }
+        await Promise.all(pending);
+    }
+    async loadForSimulation(progress?: (event: AssetPreparationProgress) => void, housing: 'eager' | 'on-demand' = 'eager') {
         this.tolerant = true;
-        await this.load(progress);
+        await this.load(progress, housing);
     }
     private fallback(key: AssetKey, reason: unknown) {
         this.diagnostics.push(key + ': placeholder — ' + String(reason));
@@ -72,7 +100,7 @@ export class AssetManager {
         mesh.position.y = dimensions[1]/2; root.add(mesh); root.name = key;
         root.userData.placeholder = true; this.models.set(key,root);
     }
-    async load(progress?: (event: AssetPreparationProgress) => void) {
+    async load(progress?: (event: AssetPreparationProgress) => void, housing: 'eager' | 'on-demand' = 'eager') {
         let manifest: {assets: Partial<Record<keyof typeof generatedHouseFiles,{file:string}>>};
         try {
             const response = await fetch(import.meta.env.BASE_URL+'game-assets/houses/manifest.json');
@@ -96,70 +124,17 @@ export class AssetManager {
             url: this.assetURL('scenery/meshy-tent-v1/tent.glb'), authored: true };
         const campfire = { key: 'stoneCampfire' as const,
             url: this.assetURL('scenery/meshy-campfire-v1/campfire.glb'), authored: true };
-        const entries = [...scenery, ...generated, tent, campfire];
+        const entries = [...scenery, tent, campfire];
+        if (housing === 'on-demand') {
+            for (const entry of generated) this.deferredHomes.set(entry.key, entry);
+        } else entries.push(...generated);
         let completed = 0;
         progress?.({ completed, total: entries.length, resource: '' });
         await Promise.all(entries.map(async ({key,url,authored}) => {
             let failure: unknown;
             progress?.({ completed, total: entries.length, resource: url });
             try {
-                const { scene } = await this.loader.loadAsync(url);
-                // Pack nodes have centered translations: normalize actual world bounds to a grounded pivot.
-                scene.updateMatrixWorld(true);
-                const bounds = new Box3().setFromObject(scene), center = bounds.getCenter(new Vector3());
-                scene.position.set(-center.x, -bounds.min.y, -center.z);
-                const root = new Group();
-                root.add(scene);
-                root.updateMatrixWorld(true);
-                root.traverse(node => {
-                    if (node instanceof Mesh) {
-                        // Apply the illustrative palette once at load time; source GLBs stay untouched.
-                        const colors = node.geometry.getAttribute('color');
-                        if (colors && !authored) {
-                            const windows=key==='greatHall'||key==='hut'||key==='storehouse';
-                            const position=node.geometry.getAttribute('position'),point=new Vector3();
-                            const emissive=(windows||key==='hearth')?splitEmissiveSurfaces(node,i=>{
-                                const r=colors.getX(i),g=colors.getY(i),b=colors.getZ(i);
-                                if(windows)return b>r*1.1&&g>r*1.05;
-                                point.fromBufferAttribute(position,i).applyMatrix4(node.matrixWorld);
-                                return r>.55&&r>g*1.5&&g>b*1.25&&point.y<.6;
-                            }):null;
-                            if(emissive)(windows?this.windowMaterials:this.fireMaterials).push(emissive);
-                            const color = new Color(), neutral = new Color();
-                            const palette = worldConfig.palette, treatment = worldConfig.materials;
-                            const foliage = new Color(palette.foliage), roof = new Color(palette.roof);
-                            const rock = new Color(palette.rock), timber = new Color(palette.timber);
-                            const nature = key === 'spruce' || key === 'birch' || key === 'grass' || key === 'heather';
-                            const stone = key === 'boulder' || key === 'cliff' || key === 'rune';
-                            for (let i = 0; i < colors.count; i++) {
-                                color.setRGB(colors.getX(i), colors.getY(i), colors.getZ(i));
-                                const green = color.g > color.r * 1.12 && color.g > color.b * 1.12;
-                                const luminance = color.r * .2126 + color.g * .7152 + color.b * .0722;
-                                neutral.setRGB(luminance, luminance, luminance);
-                                color.lerp(neutral, treatment.desaturation);
-                                if (stone)
-                                    color.lerp(rock, treatment.rockBlend);
-                                else if (green)
-                                    color.lerp(nature ? foliage : roof, nature ? treatment.foliageBlend : treatment.roofBlend);
-                                else
-                                    color.lerp(timber, treatment.timberBlend);
-                                colors.setXYZ(i, color.r, color.g, color.b);
-                            }
-                            colors.needsUpdate = true;
-                        }
-                        node.castShadow = true;
-                        node.receiveShadow = true;
-                        for (const material of Array.isArray(node.material) ? node.material : [node.material])
-                            if (material instanceof MeshStandardMaterial && !authored) {
-                                material.roughness = 1;
-                                material.metalness = 0;
-                            }
-                    }
-                });
-                root.updateMatrixWorld(true);
-                root.name=key;root.userData.authoredHousing=authored && key !== 'tent' && key !== 'stoneCampfire';
-                root.userData.authoredScenery=key === 'tent' || key === 'stoneCampfire';
-                this.models.set(key, root);
+                await this.loadModel({ key, url, authored });
             } catch (error) {
                 if (!this.tolerant) throw error;
                 failure = error;
@@ -169,10 +144,83 @@ export class AssetManager {
             }
         }));
         if (this.tolerant) for (const key of Object.keys(generatedHouseFiles) as AssetKey[])
-            if (!this.models.has(key)) this.fallback(key,'Missing manifest entry');
+            if (!this.models.has(key) && !this.deferredHomes.has(key)) this.fallback(key,'Missing manifest entry');
+        // The scenery kit uses Draco. Deferred authored houses use Meshopt.
         this.draco.dispose();
     }
-    async loadNature() {
+    private async loadModel({ key, url, authored }: ModelEntry) {
+        const { scene } = await this.loader.loadAsync(url);
+        // Pack nodes have centered translations: normalize actual world bounds to a grounded pivot.
+        scene.updateMatrixWorld(true);
+        const bounds = new Box3().setFromObject(scene), center = bounds.getCenter(new Vector3());
+        scene.position.set(-center.x, -bounds.min.y, -center.z);
+        const root = new Group();
+        root.add(scene);
+        root.updateMatrixWorld(true);
+        root.traverse(node => {
+            if (node instanceof Mesh) {
+                // Apply the illustrative palette once at load time; source GLBs stay untouched.
+                const colors = node.geometry.getAttribute('color');
+                if (colors && !authored) {
+                    const windows=key==='greatHall'||key==='hut'||key==='storehouse';
+                    const position=node.geometry.getAttribute('position'),point=new Vector3();
+                    const emissive=(windows||key==='hearth')?splitEmissiveSurfaces(node,i=>{
+                        const r=colors.getX(i),g=colors.getY(i),b=colors.getZ(i);
+                        if(windows)return b>r*1.1&&g>r*1.05;
+                        point.fromBufferAttribute(position,i).applyMatrix4(node.matrixWorld);
+                        return r>.55&&r>g*1.5&&g>b*1.25&&point.y<.6;
+                    }):null;
+                    if(emissive)(windows?this.windowMaterials:this.fireMaterials).push(emissive);
+                    const color = new Color(), neutral = new Color();
+                    const palette = worldConfig.palette, treatment = worldConfig.materials;
+                    const foliage = new Color(palette.foliage), roof = new Color(palette.roof);
+                    const rock = new Color(palette.rock), timber = new Color(palette.timber);
+                    const nature = key === 'spruce' || key === 'birch' || key === 'grass' || key === 'heather';
+                    const stone = key === 'boulder' || key === 'cliff' || key === 'rune';
+                    for (let i = 0; i < colors.count; i++) {
+                        color.setRGB(colors.getX(i), colors.getY(i), colors.getZ(i));
+                        const green = color.g > color.r * 1.12 && color.g > color.b * 1.12;
+                        const luminance = color.r * .2126 + color.g * .7152 + color.b * .0722;
+                        neutral.setRGB(luminance, luminance, luminance);
+                        color.lerp(neutral, treatment.desaturation);
+                        if (stone)
+                            color.lerp(rock, treatment.rockBlend);
+                        else if (green)
+                            color.lerp(nature ? foliage : roof, nature ? treatment.foliageBlend : treatment.roofBlend);
+                        else
+                            color.lerp(timber, treatment.timberBlend);
+                        colors.setXYZ(i, color.r, color.g, color.b);
+                    }
+                    colors.needsUpdate = true;
+                }
+                node.castShadow = true;
+                node.receiveShadow = true;
+                for (const material of Array.isArray(node.material) ? node.material : [node.material])
+                    if (material instanceof MeshStandardMaterial && !authored) {
+                        material.roughness = 1;
+                        material.metalness = 0;
+                    }
+            }
+        });
+        root.updateMatrixWorld(true);
+        root.name=key;root.userData.authoredHousing=authored && key !== 'tent' && key !== 'stoneCampfire';
+        root.userData.authoredScenery=key === 'tent' || key === 'stoneCampfire';
+        try {
+            this.bindHomeGeometry(key, root);
+        } catch (error) {
+            if (!this.tolerant) throw error;
+            this.diagnostics.push(key + ': home lighting unavailable — ' + String(error));
+            this.homeLightMaps.get(key)?.dispose();
+            this.homeLightMaps.delete(key);
+        }
+        this.models.set(key, root);
+    }
+    private natureAtlas?: Texture;
+    private pendingNature?: Promise<void>;
+    loadNature() {
+        return this.pendingNature ??= this.loadNatureModels().finally(() => { this.pendingNature = undefined; });
+    }
+    private async loadNatureModels() {
         // Decoded scenes stay bounded while atlas ownership follows the original role order.
         const batchSize = 4;
         const releaseUnadopted = (scenes: Object3D[], transientMaterials: (MeshStandardMaterial | undefined)[]) => {
@@ -199,7 +247,7 @@ export class AssetManager {
             };
             const retained = collect(this.models.values());
             for (const resource of collect(scenes, transientMaterials))
-                if (!retained.has(resource)) resource.dispose();
+                if (!retained.has(resource) && resource !== this.natureAtlas) resource.dispose();
         };
 
         try {
@@ -208,15 +256,34 @@ export class AssetManager {
             if (!response.ok)
                 throw new Error('Required KayKit FREE assets missing; run asset-pipeline nature');
             const manifest = await response.json() as { assets: Record<NatureAssetKey, { file: string }> };
+            // Each glTF has its own parser and image cache, but all 14 published roles use
+            // this same atlas and sampler. Borrow the first parser's native texture decode.
+            let decoded = this.natureAtlas ? Promise.resolve(this.natureAtlas) : undefined;
+            const loader = new GLTFLoader().register(parser => ({
+                name: 'KayKitForestAtlas',
+                loadTexture: index => {
+                    const definition = parser.json.textures[index];
+                    if (parser.json.images[definition.source]?.uri !== 'forest_texture.png') return null;
+                    decoded ??= parser.loadTexture(index).then(texture => {
+                        if (!texture) throw new Error('KayKit forest atlas unavailable.');
+                        this.natureAtlas = texture;
+                        return texture;
+                    });
+                    return decoded.then(texture => {
+                        parser.associations.set(texture, { textures: index });
+                        return texture;
+                    });
+                },
+            }));
             let sharedMaterial: MeshStandardMaterial | undefined;
             let foliageMaterial: MeshStandardMaterial | undefined;
             for (let offset = 0; offset < natureAssetIds.length; offset += batchSize) {
-                const keys = natureAssetIds.slice(offset, offset + batchSize);
+                const keys = natureAssetIds.slice(offset, offset + batchSize).filter(key => !this.models.has(key));
                 // A rejected role must not leave later in-flight decodes unowned.
                 const loaded = await Promise.allSettled(keys.map(async key => {
                     const entry = manifest.assets[key];
                     if (!entry) throw new Error('Missing required KayKit role: ' + key);
-                    return this.loader.loadAsync(import.meta.env.BASE_URL + 'nature/kaykit-v1/' + entry.file);
+                    return loader.loadAsync(import.meta.env.BASE_URL + 'nature/kaykit-v1/' + entry.file);
                 }));
                 try {
                     for (let index = 0; index < keys.length; index++) {
@@ -238,7 +305,7 @@ export class AssetManager {
                                 // All locked selections use the identical original forest atlas/material.
                                 if (!sharedMaterial) sharedMaterial = material;
                                 else if (material !== sharedMaterial) {
-                                    material.map?.dispose();
+                                    if (material.map !== sharedMaterial.map) material.map?.dispose();
                                     material.dispose();
                                 }
                             }
@@ -271,6 +338,12 @@ export class AssetManager {
         this.homeLightMaps.clear();
         const geometries=new Set<import('three').BufferGeometry>(),materials=new Set<import('three').Material>(),textures=new Set<import('three').Texture>();
         for(const model of this.models.values())model.traverse(node=>{if(node instanceof Mesh){geometries.add(node.geometry);for(const m of Array.isArray(node.material)?node.material:[node.material]){materials.add(m);for(const value of Object.values(m))if(value&&typeof value==='object'&&'isTexture' in value)textures.add(value as import('three').Texture);}}});
+        if (this.natureAtlas) {
+            textures.delete(this.natureAtlas);
+            this.natureAtlas.dispose();
+            (this.natureAtlas.image as ImageBitmap | undefined)?.close?.();
+            this.natureAtlas = undefined;
+        }
         for(const resource of [...geometries,...materials,...textures])resource.dispose();this.models.clear();this.draco.dispose();
     }
     has(key: AssetKey){return this.models.has(key);}
