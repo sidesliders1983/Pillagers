@@ -60,7 +60,12 @@ test('the real AssetManager preserves quality, loads campaign houses on demand, 
             return { scene };
         }
     }
-    class Draco { setDecoderPath() { return this; } dispose() {} }
+    const workerLimits = [];
+    class Draco {
+        setDecoderPath() { return this; }
+        setWorkerLimit(limit) { workerLimits.push(limit); return this; }
+        dispose() {}
+    }
     const source = readFileSync('src/core/AssetManager.ts', 'utf8')
         .replaceAll('import.meta.env.BASE_URL', "'/play/'");
     const compiled = ts.transpileModule(source, {
@@ -82,7 +87,9 @@ test('the real AssetManager preserves quality, loads campaign houses on demand, 
     try {
         for (const quality of ['low', 'standard', undefined]) {
             requested.length = 0;
+            workerLimits.length = 0;
             const assets = new module.exports.AssetManager(quality);
+            assert.deepEqual(workerLimits, quality === 'low' ? [1] : []);
             await assets.loadForSimulation();
             assert.equal(assets.diagnostics.length, 0);
             for (const source of compactModelSources)

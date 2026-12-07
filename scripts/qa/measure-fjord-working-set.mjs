@@ -17,6 +17,8 @@ const seed = 42;
 const durationMs = 30_000;
 const viewport = { width: 800, height: 540 };
 const reducedMotion = process.env.PILLAGERS_REDUCED_MOTION === 'reduce' ? 'reduce' : 'no-preference';
+const sound = process.env.PILLAGERS_SOUND || 'default';
+assert.ok(['default', 'on', 'mute'].includes(sound), 'PILLAGERS_SOUND must be default, on or mute');
 const types = {
     '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css',
     '.json': 'application/json', '.wasm': 'application/wasm', '.png': 'image/png',
@@ -50,7 +52,8 @@ try {
     const page = await browser.newPage({ viewport, reducedMotion });
     page.setDefaultTimeout(180_000);
     // Fix the campaign seed while retaining the browser's normal random byte generation for other uses.
-    await page.addInitScript(campaignSeed => {
+    await page.addInitScript(({ campaignSeed, sound }) => {
+        if (sound !== 'default') localStorage.setItem('fjordside.audio.v1', JSON.stringify({ muted: sound === 'mute' }));
         const original = crypto.getRandomValues.bind(crypto);
         crypto.getRandomValues = function(array) {
             if (array instanceof Uint32Array && array.length === 1) {
@@ -59,7 +62,7 @@ try {
             }
             return original(array);
         };
-    }, seed);
+    }, { campaignSeed: seed, sound });
     const errors = [];
     page.on('pageerror', err => errors.push(err.message));
     page.on('response', r => { if (r.status() >= 400) errors.push(r.status() + ' ' + new URL(r.url()).pathname); });
@@ -131,6 +134,7 @@ try {
     if (samplingError) throw samplingError;
 
     const scene = await page.evaluate(() => ({
+        audio: JSON.parse(document.querySelector('#fjord-canvas').dataset.audio),
         seed: Number(document.querySelector('#fjord-seed')?.value),
         frames: window.qaFrames,
         clock: JSON.parse(document.querySelector('#fjord-canvas').dataset.time),
@@ -140,6 +144,13 @@ try {
     }));
     assert.equal(scene.seed, seed);
     assert.ok(scene.running && scene.residents > 0);
+    if (sound === 'mute') {
+        assert.equal(scene.audio.enabled, false);
+        assert.equal(scene.audio.downloadBytes, 0);
+    } else if (sound === 'on' || scene.audio.enabled) {
+        assert.equal(scene.audio.state, 'running');
+        assert.ok(scene.audio.downloadBytes > 0 && Object.keys(scene.audio.startedCues).length > 0);
+    }
     assert.ok(scene.clock.winter > clockBefore.winter || scene.clock.tick > clockBefore.tick, 'Campaign clock must advance');
     const running = samples.filter(s => s.phase === 'running');
     const first = running[0], last = running.at(-1);
@@ -164,7 +175,7 @@ try {
         cpuPercentByProcessType, clockBefore, scene, errors };
     const buildInfo = JSON.parse(await readFile(join(root, 'build-info.json'), 'utf8'));
     const environment = { browser: browser.version(), executablePath, graphics: 'SwiftShader', cpu: cpus()[0]?.model,
-        viewport, reducedMotion, seed, sampleMs: 500, durationMs };
+        viewport, reducedMotion, sound, seed, sampleMs: 500, durationMs };
     await mkdir(dirname(output), { recursive: true });
     await writeFile(output, JSON.stringify({ environment, buildInfo, summary, samples }) + '\n');
     console.log(JSON.stringify(summary, null, 2));

@@ -271,8 +271,6 @@ export class FjordModels {
     private loaded = new Set<Object3D>();
     private instanceResources = new Set<Object3D>();
     private motionSources = new WeakMap<Object3D, { clips: import('three').AnimationClip[]; pace: number }>();
-    private draco = new DRACOLoader().setDecoderPath(import.meta.env.BASE_URL + 'draco/');
-    private loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setDRACOLoader(this.draco);
     constructor(private assets: AssetManager, private preparation?: CharacterPreparationObserver,
         private decorateMaterials?: (root: Object3D) => void,
         private humans = fjordHumanFactory('standard'), private quality: PresentationQuality = 'standard') {
@@ -396,7 +394,11 @@ export class FjordModels {
             }
             else
                 url = terrainAssetPath(longshipModel);
-            const gltf = await this.loader.loadAsync(import.meta.env.BASE_URL + url);
+            // Templates outlive decoding. Release each decoder's worker and WASM heap
+            // as soon as its model is ready, including on an unsuccessful load.
+            const draco = new DRACOLoader().setDecoderPath(import.meta.env.BASE_URL + 'draco/');
+            const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setDRACOLoader(draco);
+            const gltf = await loader.loadAsync(import.meta.env.BASE_URL + url).finally(() => draco.dispose());
             const source = gltf.scene;
             if (entity.kind === 'cattle') {
                 if (this.quality === 'low') await sizeModelTextures(source, 512);
@@ -460,6 +462,5 @@ export class FjordModels {
         this.templates.clear();
         this.loaded.clear();
         this.instanceResources.clear();
-        this.draco.dispose();
     }
 }

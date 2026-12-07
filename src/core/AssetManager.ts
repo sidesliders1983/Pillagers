@@ -24,7 +24,9 @@ export interface AssetPreparationProgress {
     error?: unknown;
 }
 export class AssetManager {
-    constructor(private readonly quality: PresentationQuality = 'standard') { }
+    constructor(private readonly quality: PresentationQuality = 'standard') {
+        if (quality === 'low') this.draco.setWorkerLimit(1);
+    }
     private assetURL(path: string) {
         return import.meta.env.BASE_URL + modelTexturePath(path, this.quality);
     }

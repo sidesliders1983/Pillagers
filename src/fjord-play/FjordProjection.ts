@@ -152,8 +152,15 @@ export function geographyIdentity(world: WorldBlueprint) {
         return known;
     let hash = 2166136261;
     function append(text: string) {
-        for (const char of text)
-            hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+        for (let i = 0; i < text.length; i++) {
+            const code = text.charCodeAt(i);
+            hash = Math.imul(hash ^ code, 16777619);
+            // The original string iterator hashed the first UTF-16 unit of each code point.
+            if (code >= 0xd800 && code <= 0xdbff) {
+                const next = text.charCodeAt(i + 1);
+                if (next >= 0xdc00 && next <= 0xdfff) i++;
+            }
+        }
     }
     // Preserve the serialized save identity while bounding temporary terrain strings.
     function appendValue(value: unknown) {

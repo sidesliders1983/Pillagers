@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three';
+import { Box3, BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three';
 import { load } from './load-source.mjs';
 
 const { FjordEntities } = load('../src/fjord-play/FjordEntities.ts');
@@ -29,6 +29,37 @@ function screenBounds(layer, camera, viewport) {
     return { left: Math.min(...points.map(p => p.x)), right: Math.max(...points.map(p => p.x)),
         y: (Math.min(...points.map(p => p.y)) + Math.max(...points.map(p => p.y))) / 2 };
 }
+
+test('moving an actor transports its selection bounds and changing its shape refits them', async () => {
+    let shape = 0, sampled = 0, model;
+    const layer = new FjordEntities({ ...models, boundsShape: () => shape,
+        async create() {
+            model = new Group();
+            const mesh = new Mesh(new BoxGeometry(2, 4, 1), new MeshBasicMaterial());
+            mesh.position.set(.5, 2, 0);
+            const sample = mesh.getVertexPosition.bind(mesh);
+            mesh.getVertexPosition = (index, out) => { sampled++; return sample(index, out); };
+            model.add(mesh);
+            return model;
+        } });
+    const actor = { kind: 'persona', id: 'a', asset: 'human', selectionKey: 'persona:a', status: {},
+        transform: { x: 2, y: 1, z: 8, rotation: .7, scale: 1 } };
+    try {
+        await layer.sync([actor]);
+        const samples = sampled;
+        assert.ok(samples > 0);
+        actor.transform = { ...actor.transform, x: -18, y: 5, z: 12, rotation: -.4 };
+        await layer.sync([actor]);
+        assert.equal(sampled, samples, 'A change in heading does not reskin the meshes');
+        const expected = new Box3().setFromObject(model, true);
+        assert.ok(layer.bounds(actor.selectionKey).min.distanceTo(expected.min) < 1e-8);
+        assert.ok(layer.bounds(actor.selectionKey).max.distanceTo(expected.max) < 1e-8);
+        shape++;
+        model.children[0].scale.y = 2;
+        await layer.sync([actor]);
+        assert.ok(Math.abs(layer.bounds(actor.selectionKey).max.y - 11) < 1e-8);
+    } finally { layer.dispose(); }
+});
 
 test('ship destination snapping accepts nearby water in CSS pixels on mouse and touch at different zooms', async () => {
     const layer = new FjordEntities(models);

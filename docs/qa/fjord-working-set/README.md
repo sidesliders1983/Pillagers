@@ -36,6 +36,8 @@ node scripts/qa/measure-fjord-working-set.mjs /path/to/extracted/build /tmp/fjor
 
 The runner starts an ephemeral loopback server and a browser with an 800 × 540 viewport, device scale factor 1, SwiftShader WebGL and the normal motion preference. The game selects its existing default Low graphics settings. The optional `PILLAGERS_REDUCED_MOTION=reduce` reproduces the reduced-motion diagnostic runs. The runner writes process samples and a screenshot beside the specified JSON report.
 
+The default run opens a fresh player profile and records the mixer's state, downloaded bytes and cues played. Set `PILLAGERS_SOUND=on` to compare builds with sound enabled in both, or `PILLAGERS_SOUND=mute` to reproduce the silent scenario. These overrides set the same saved preference as the player's sound controls.
+
 ## Interpreting the measurements
 
 - **Peak proportional set size (PSS)** sums the Linux `smaps_rollup` PSS of browser, renderer, GPU and utility processes reported by Chromium. Each sample apportions shared resident pages among the processes mapping them. This is the primary memory metric.

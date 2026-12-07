@@ -9,6 +9,9 @@ export interface HabitatSample extends Point2 {
     coastDistance: number;
     tags: HabitatTag[];
 }
+const footprint = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1],
+    [.7, .7], [-.7, .7], [.7, -.7], [-.7, -.7]] as const;
+type NatureObstacle = Point2 & { radius: number };
 /** Describes the existing terrain, biome, environment and navigation fields without regenerating them. */
 export class WildlifeHabitats {
     readonly surface;
@@ -16,11 +19,7 @@ export class WildlifeHabitats {
     readonly alpineHeight: number;
     readonly candidates: HabitatSample[] = [];
     private obstacles: readonly WildlifeObstacle[];
-    private nature = new Map<string, {
-        x: number;
-        z: number;
-        radius: number;
-    }[]>();
+    private nature = new Map<number, Map<number, NatureObstacle[]>>();
     constructor(readonly world: WorldBlueprint) {
         this.surface = createBlueprintSurface(world);
         this.coastDistance = createCoastDistance(world.coast);
@@ -29,10 +28,12 @@ export class WildlifeHabitats {
         for (const item of world.placementPlan) {
             if (/grass|flower|fern/i.test(item.assetId))
                 continue;
-            const key = this.bucket(item.x, item.z);
-            const group = this.nature.get(key) ?? [];
+            const x = Math.floor(item.x / 12), z = Math.floor(item.z / 12);
+            let column = this.nature.get(x);
+            if (!column) this.nature.set(x, column = new Map());
+            const group = column.get(z) ?? [];
             group.push({ x: item.x, z: item.z, radius: item.clearance });
-            this.nature.set(key, group);
+            column.set(z, group);
         }
         const b = world.terrain.bounds;
         // Interior habitat samples are bounded and independent of camera position.
@@ -58,7 +59,6 @@ export class WildlifeHabitats {
         }
     }
     setObstacles(obstacles: readonly WildlifeObstacle[]) { this.obstacles = obstacles; }
-    private bucket(x: number, z: number) { return Math.floor(x / 12) + ':' + Math.floor(z / 12); }
     inBounds(point: Point2, margin = 0) {
         const b = this.world.terrain.bounds;
         return point.x >= b.minX + margin && point.x <= b.maxX - margin
@@ -107,12 +107,12 @@ export class WildlifeHabitats {
         }
         return { x, z, height, coastDistance, tags };
     }
-    private walkable(point: Point2) {
+    private walkable(px: number, pz: number) {
         const nav = this.world.navigation;
-        const x = Math.round((point.x - nav.bounds.minX) / nav.spacing);
-        const z = Math.round((point.z - nav.bounds.minZ) / nav.spacing);
+        const x = Math.round((px - nav.bounds.minX) / nav.spacing);
+        const z = Math.round((pz - nav.bounds.minZ) / nav.spacing);
         return x >= 0 && x < nav.columns && z >= 0 && z < nav.rows
-            && nav.cells[z * nav.columns + x] && this.surface.slopeAt(point.x, point.z) <= .55;
+            && nav.cells[z * nav.columns + x] && this.surface.slopeAt(px, pz) <= .55;
     }
     valid(point: Point2, variant: WildlifeVariant, habitatRequired = true) {
         if (!this.inBounds(point, variant.clearance + 1))
@@ -137,24 +137,28 @@ export class WildlifeHabitats {
             return true;
         if (this.obstacles.some(b => buildingDistance(point.x, point.z, b) < variant.clearance + 1))
             return false;
-        for (let dx = -1; dx <= 1; dx++)
+        for (let dx = -1; dx <= 1; dx++) {
+            const column = this.nature.get(Math.floor((point.x + dx * 12) / 12));
+            if (!column) continue;
             for (let dz = -1; dz <= 1; dz++) {
-                for (const obstacle of this.nature.get(this.bucket(point.x + dx * 12, point.z + dz * 12)) ?? []) {
+                const obstacles = column.get(Math.floor((point.z + dz * 12) / 12));
+                if (!obstacles) continue;
+                for (const obstacle of obstacles) {
                     if (Math.hypot(point.x - obstacle.x, point.z - obstacle.z) < obstacle.radius + variant.clearance)
                         return false;
                 }
             }
-        const footprint = variant.encounter
-            ? [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [.7, .7], [-.7, .7], [.7, -.7], [-.7, -.7]]
-            : [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
-        for (const [dx, dz] of footprint) {
+        }
+        const count = variant.encounter ? footprint.length : 5;
+        for (let i = 0; i < count; i++) {
+            const [dx, dz] = footprint[i];
             const x = point.x + dx * variant.clearance, z = point.z + dz * variant.clearance;
             const height = this.surface.surfaceHeightAt(x, z);
             if (variant.movement === 'water') {
                 if (height > this.world.waterLevel - (variant.minimumDepth ?? .2))
                     return false;
             }
-            else if (height < this.world.waterLevel + .2 || !this.walkable({ x, z }))
+            else if (height < this.world.waterLevel + .2 || !this.walkable(x, z))
                 return false;
         }
         return true;

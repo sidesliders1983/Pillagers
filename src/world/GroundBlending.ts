@@ -1,6 +1,6 @@
 import { terrainGradientAt } from '../world-generation/TerrainQueries';
 import { BufferAttribute, BufferGeometry, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, ClampToEdgeWrapping } from 'three';
-import { sampleEnvironment } from '../world-generation/EnvironmentZoning';
+import { sampleEnvironment, type EnvironmentSample } from '../world-generation/EnvironmentZoning';
 import type { WorldBlueprint } from '../world-generation/WorldBlueprint';
 
 export const blendedMaterialIds = ['Ground037', 'Ground054', 'grass_path_2', 'mossy_rock', 'mossy_rock', 'mossy_rock'] as const;
@@ -9,12 +9,18 @@ export const blendedMaterialIds = ['Ground037', 'Ground054', 'grass_path_2', 'mo
 export function groundBlendWeights(world: WorldBlueprint, x: number, z: number, wear = 0): number[] {
     const zone = sampleEnvironment(world, x, z);
     if (!zone) throw new Error('Ground blending requires existing environment zoning.');
-    const weights = [zone.grass, zone.sand, zone.mud, zone.rockExposure];
-    const total = weights.reduce((sum, value) => sum + value, 0);
+    return fillGroundWeights(zone, wear, []);
+}
+
+function fillGroundWeights(zone: EnvironmentSample, wear: number, weights: number[]) {
+    const total = zone.grass + zone.sand + zone.mud + zone.rockExposure;
     // Underwater samples have no land influences; keep the approved sandy seabed.
-    if (total === 0) return [0, 1, 0, 0];
     const worn = Math.max(0, Math.min(1, wear));
-    return weights.map((value, index) => value / total * (1 - worn) + (index === 2 ? worn : 0));
+    weights[0] = total ? zone.grass / total * (1 - worn) : 0;
+    weights[1] = total ? zone.sand / total * (1 - worn) : 1;
+    weights[2] = total ? zone.mud / total * (1 - worn) + worn : 0;
+    weights[3] = total ? zone.rockExposure / total * (1 - worn) : 0;
+    return weights;
 }
 
 export function createGroundBlendMasks(...args: Parameters<typeof groundBlendMaskSteps>): DataTexture[] {
@@ -28,19 +34,28 @@ export function* groundBlendMaskSteps(world: WorldBlueprint, wear = world.biomes
     const buffers = blendedMaterialIds.map(() => new Uint8Array(terrain.heights.length * 4));
     const snowEnabled = snow && world.environment!.fields.snowRetentionPotential.some(value => value > 0);
     if (snowEnabled) buffers.push(new Uint8Array(terrain.heights.length * 4));
+    let zone: EnvironmentSample | null = null;
+    const weights = new Array<number>(6);
     for (let index = 0; index < terrain.heights.length; index++) {
         if (index % 2048 === 0) yield;
         const x = terrain.bounds.minX + index % terrain.columns * terrain.spacing;
         const z = terrain.bounds.minZ + Math.floor(index / terrain.columns) * terrain.spacing;
-        const [grass, sand, mud, rock] = groundBlendWeights(world, x, z, wear[index]);
+        zone = sampleEnvironment(world, x, z, zone ?? undefined);
+        if (!zone) throw new Error('Ground blending requires existing environment zoning.');
+        fillGroundWeights(zone, wear[index], weights);
+        const rock = weights[3];
         const gradient = terrainGradientAt(world, x, z);
         // Native axis projections share the same rock source; blend by surface orientation.
         const sideX = gradient.x ** 4, sideZ = gradient.z ** 4;
         const total = 1 + sideX + sideZ;
-        const weights = [grass, sand, mud, rock / total, rock * sideX / total, rock * sideZ / total];
+        weights[3] = rock / total;
+        weights[4] = rock * sideX / total;
+        weights[5] = rock * sideZ / total;
         if (snowEnabled) {
-            const value = Math.round(sampleEnvironment(world, x, z)!.snowRetentionPotential * 255);
-            buffers[6].set([value, value, value, 255], index * 4);
+            const value = Math.round(zone.snowRetentionPotential * 255);
+            const data = buffers[6], offset = index * 4;
+            data[offset] = data[offset + 1] = data[offset + 2] = value;
+            data[offset + 3] = 255;
         }
         let cumulative = 0;
         for (let layer = 0; layer < weights.length; layer++) {
@@ -48,7 +63,9 @@ export function* groundBlendMaskSteps(world: WorldBlueprint, wear = world.biomes
             // Native over-composition: raw weights as opacity would darken/misweight earlier layers.
             const alpha = cumulative > 0 ? weights[layer] / cumulative : 0;
             const value = Math.round(alpha * 255);
-            buffers[layer].set([value, value, value, 255], index * 4);
+            const data = buffers[layer], offset = index * 4;
+            data[offset] = data[offset + 1] = data[offset + 2] = value;
+            data[offset + 3] = 255;
         }
     }
     return buffers.map(data => {

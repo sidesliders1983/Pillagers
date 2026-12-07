@@ -1,4 +1,4 @@
-import { sampleEnvironment } from '../world-generation/EnvironmentZoning';
+import { sampleEnvironment, type EnvironmentSample } from '../world-generation/EnvironmentZoning';
 import type { WorldBlueprint } from '../world-generation/WorldBlueprint';
 
 /** Area-weight the canonical adjacent faces once. Duplicate render vertices reuse these corners. */
@@ -37,6 +37,7 @@ export function* heightfieldNormalSteps(world: WorldBlueprint, triangles: Uint32
     recordBatch();
     yield;
     started = performance.now();
+    let zone: EnvironmentSample | null = null;
     for (let index = 0; index < heights.length; index++) {
         if (index > 0 && index % 4096 === 0) {
             recordBatch();
@@ -46,7 +47,7 @@ export function* heightfieldNormalSteps(world: WorldBlueprint, triangles: Uint32
         const x = terrain.bounds.minX + index % columns * spacing;
         const z = terrain.bounds.minZ + Math.floor(index / columns) * spacing;
         // Reuse the saved continuous exposure, rather than classifying terrain again by slope.
-        const zone = sampleEnvironment(world, x, z);
+        zone = sampleEnvironment(world, x, z, zone ?? undefined);
         rock[index] = zone?.primary === 'bedrock' ? zone.rockExposure : 0;
         const offset = index * 3;
         const length = Math.hypot(corners[offset], corners[offset + 1], corners[offset + 2]) || 1;
