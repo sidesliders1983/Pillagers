@@ -1,9 +1,9 @@
 import { GameplaySession } from '../gameplay-lab/GameplaySession';
 import { fjordLivestockRules } from '../config/FjordLivestock';
 
-/** Explicit preview opt-in. The rule then travels with the campaign save. */
-export function useFjordCommunityHearth(session: GameplaySession, preview: boolean): void {
-    if (preview && !session.readSnapshot().communityHearth)
+/** Adopt the approved hearth rules in live Fjord play, preserving any saved tier and operation. */
+export function useFjordCommunityHearth(session: GameplaySession, enabled = true): void {
+    if (enabled && !session.readSnapshot().communityHearth)
         session.command({ type: 'EnableCommunityHearth' });
 }
 
