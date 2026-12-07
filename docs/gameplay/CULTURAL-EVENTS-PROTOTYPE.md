@@ -358,12 +358,22 @@ activate that separate autonomous-help pilot in ordinary new Fjord scenarios. Ex
 campaigns and existing enabled support states retain their own configuration. Core loading
 on its own never invokes the Fjord adoption command.
 
-## Community Hearth trial (#313)
+<a id="community-hearth-trial-313"></a>
+## Community Hearth (#313)
 
-The owner approved the following values for the first playtest. Open Fjord Play
-with `?communityHearth=1` to adopt these rules in a new or existing campaign.
-Once adopted, the rule, tier, reserved site and measured winter operation travel
-with the save. Ordinary campaigns start with their existing campfire rules.
+On 7 December 2026 the owner confirmed the upgrades had been tested and approved
+standard availability. Ordinary Fjord play now adopts the reviewed rules when
+starting, continuing, importing or restarting a campaign; no URL option is needed.
+Select the campfire to see the Gathering Shelter and then Clan Hall upgrades.
+
+Adoption starts at tier 0 at the current canonical time, without spending Materials,
+changing paid fire fuel, advancing time or consuming RNG. Existing upgraded saves
+retain their tier, placement, winter coverage and receipts exactly. The rules and
+measured operation then travel with the save. Raw Core loading, diagnostic runs and
+failed-action rollback keep their historical rules. For diagnostic comparisons,
+`?communityHearth=0` prevents new adoption but never removes an already saved hearth;
+the former `?communityHearth=1` links continue to work. The separate `?culture=1`
+autonomous-help pilot remains opt-in. Historical QA reports retain their original scope.
 
 | Tier | Upgrade cost | Full cold-window heat reduction | Newly earned occasion support |
 | --- | ---: | ---: | ---: |

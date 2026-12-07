@@ -88,3 +88,56 @@ test('ordinary Fjord starts and restored sessions expose optional ceremonies wit
     assert.equal(restored.inspectCulture().enabled, true);
     assert.equal(legacy.saveJSON(), original);
 });
+
+test('default live Fjord hearth adoption preserves new and restored campaign facts and paid fire', () => {
+    const { newFjordScenario, useFjordCommunityHearth } = load('../src/fjord-play/FjordScenario.ts');
+    const { GameplaySession } = load('../src/gameplay-lab/GameplaySession.ts');
+    const fresh = newFjordScenario(32);
+    const legacy = new GameplaySession(32);
+    legacy.command({ type: 'SetCampfire', lit: true });
+    legacy.command({ type: 'AdvanceTicks', ticks: 75 });
+    const restored = new GameplaySession();
+    restored.loadJSON(legacy.saveJSON());
+
+    for (const session of [fresh, restored]) {
+        const original = session.saveJSON();
+        const before = session.snapshot();
+        assert.equal(before.communityHearth, undefined, 'Raw creation and restore retain their rules');
+        useFjordCommunityHearth(session, false);
+        assert.equal(session.saveJSON(), original, 'Diagnostics and rollback do not adopt');
+        useFjordCommunityHearth(session);
+        const after = session.snapshot();
+        assert.equal(after.communityHearth.tier, 0);
+        assert.deepEqual(after.communityHearth.enabledAt, before.time);
+        assert.equal(after.communityHearth.coverage.heatedTicks, 0);
+        for (const key of ['stocks', 'time', 'rngState', 'campfire', 'personas', 'buildings', 'world'])
+            assert.deepEqual(after[key], before[key], key + ' is preserved');
+        assert.deepEqual(after.events.slice(0, -1), before.events);
+        assert.equal(after.events.at(-1).type, 'CommunityHearthEnabled');
+        const adopted = session.saveJSON();
+        useFjordCommunityHearth(session);
+        assert.equal(session.saveJSON(), adopted);
+    }
+});
+
+test('default hearth adoption preserves both paid upgrade tiers exactly across reload', () => {
+    const { useFjordCommunityHearth } = load('../src/fjord-play/FjordScenario.ts');
+    const { GameplaySession } = load('../src/gameplay-lab/GameplaySession.ts');
+    const core = load('../src/simulation/SimulationCore.ts');
+    const session = new GameplaySession();
+    session.loadJSON(core.serializeState(core.createCampaign(32, { initialMaterials: 100 })));
+    session.command({ type: 'SetCampfire', lit: true });
+    useFjordCommunityHearth(session);
+    const placement = { x: 4, z: 8, rotation: Math.PI, worldId: 'review-world' };
+    for (const [expectedTier, quotedMaterials] of [[0, 15], [1, 30]]) {
+        session.command({ type: 'UpgradeCommunityHearth', expectedTier, quotedMaterials, placement });
+        session.command({ type: 'AdvanceTicks', ticks: 25 });
+        const saved = session.saveJSON();
+        const restored = new GameplaySession();
+        restored.loadJSON(saved);
+        useFjordCommunityHearth(restored);
+        useFjordCommunityHearth(restored, false);
+        assert.equal(restored.saveJSON(), saved, 'Paid tier, fuel, operation and receipts remain exact');
+        assert.equal(restored.snapshot().communityHearth.tier, expectedTier + 1);
+    }
+});

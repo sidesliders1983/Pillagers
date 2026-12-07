@@ -98,7 +98,7 @@ export class FjordPlay {
         await yieldForInput();
         this.loading.check();
         const query = new URLSearchParams(location.search);
-        const hearthPreview = query.get('communityHearth') === '1';
+        const communityHearthEnabled = query.get('communityHearth') !== '0';
         const territorialPreview = query.get('territory') === '306';
         let tracedBook: GameplaySession['book'] | undefined, tracedBookId: string | undefined;
         const trace = this.trace = new LifecycleTrace(query.has('debugLifecycle'), () => {
@@ -180,7 +180,7 @@ export class FjordPlay {
         if (!entry.diagnosticRun) {
             useSeasonalFjordProduction(this.session);
             useFjordCulturalOccasions(this.session);
-            useFjordCommunityHearth(this.session, hearthPreview);
+            useFjordCommunityHearth(this.session, communityHearthEnabled);
         }
         document.title = 'FjordSide';
         const readingPosition = this.foundingBook?.scrollTop ?? 0;
@@ -372,7 +372,7 @@ export class FjordPlay {
         const resetProduction = (adoptHearth = true) => {
             useSeasonalFjordProduction(this.session);
             useFjordCulturalOccasions(this.session);
-            useFjordCommunityHearth(this.session, adoptHearth && hearthPreview);
+            useFjordCommunityHearth(this.session, adoptHearth && communityHearthEnabled);
             production.reset(this.session.readSnapshot().events);
             productionLabels.reset();
         };

@@ -25,7 +25,7 @@ export type CommunityHearthState = {
     coverage: { winter: number; observedTicks: number; heatedTicks: number; weightedReductionTicks: number };
     lastAssessment: CommunityHearthAssessment | null;
 };
-/** Experimental review values. Adoption is an explicit command, never a new-campaign default. */
+/** Owner-approved values. Live Fjord play adopts them explicitly; raw Core saves keep their rules. */
 export const communityHearthRules = {
     version: 'community-hearth-v1' as const,
     upgradeMaterials: [15, 30] as const,
@@ -109,7 +109,7 @@ export function applyCommunityHearthCommand(state: SimulationState, command: Com
         return;
     }
     const hearth = state.communityHearth;
-    if (!hearth) throw new Error('Enable the experimental Community Hearth first.');
+    if (!hearth) throw new Error('Community Hearth is not available in this campaign.');
     if (![0, 1].includes(command.expectedTier) || command.expectedTier !== hearth.tier)
         throw new Error('The Community Hearth tier changed or already reached its maximum.');
     const cost = communityHearthRules.upgradeMaterials[command.expectedTier];

@@ -35,7 +35,6 @@ export function renderCommunityHearth(state: SimulationState, offer: HearthUpgra
         </div>` : `<p class="fjord-caption">Clan Hall is the final upgrade.</p>
         ${offer.reason ? `<p class="fjord-caption">${escape(offer.reason)}</p>` : ''}`;
     return `<section class="fjord-culture" aria-label="Community Hearth" data-view-key="community-hearth">
-        <small class="fjord-culture-prototype">Community Hearth trial</small>
         <h3>Winter warmth</h3>
         <p>Winter ${coverage.winter}: ${coverage.heatedTicks} / ${coverage.coldWindowTicks} cold ticks heated.
             Effective reduction earned: ${percent(coverage.effectiveHeatReductionBps)}.</p>
