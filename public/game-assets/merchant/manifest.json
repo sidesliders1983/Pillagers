@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "provider": "Owner-provided Meshy export for issue #294",
+  "source": {
+    "file": "Assets/Merchant/Meshy_AI_viking_knarr_model_20261118_texture.glb",
+    "bytes": 3142732,
+    "sha256": "db5926cad9989cac5777e3fff579b51b48a94d7a520e12cdd5e67801ff40b821",
+    "bounds": {
+      "min": [
+        -9.338099479675293,
+        0,
+        -3.757143497467041
+      ],
+      "max": [
+        9.338099479675293,
+        15,
+        3.8428473472595215
+      ]
+    },
+    "triangles": 13051,
+    "geometrySha256": "d4f7f95c2d2e2939086c2d8483129e46d3390e5e50d0f2aa7a7150f48afe4c1d",
+    "ownership": "Owner supplied for integration; no independent public-license claim."
+  },
+  "runtime": {
+    "path": "game-assets/merchant/knarr.glb",
+    "bytes": 691104,
+    "sha256": "7d417dbae2a5d1e97e9ea14ff61547aa1f1bdf1d3bdeeb7ae3c1b0bfe99f7caa",
+    "bounds": {
+      "min": [
+        -1.9329391698505685,
+        -0.85,
+        -4.750000000000001
+      ],
+      "max": [
+        1.9329391698505687,
+        6.7800322303353235,
+        4.750000000000001
+      ]
+    },
+    "length": 9.500000000000002,
+    "beam": 3.865878339701137,
+    "draft": 0.85,
+    "hull": {
+      "halfLength": 4.750000000000001,
+      "halfBeam": 1.9329391698505685,
+      "draft": 0.85
+    },
+    "waterlineY": 0,
+    "up": "+Y",
+    "forward": "+Z",
+    "triangles": 13051,
+    "texturePixelsRGBA": 1048576,
+    "geometrySha256": "d4f7f95c2d2e2939086c2d8483129e46d3390e5e50d0f2aa7a7150f48afe4c1d",
+    "encoding": "meshopt-exact",
+    "textures": [
+      {
+        "sourceWidth": 2048,
+        "sourceHeight": 2048,
+        "width": 512,
+        "height": 512,
+        "bytes": 271288,
+        "sha256": "6a2105c3a7438f201ae83b7edd766ce256d5d08acde202b65a5f61a192fe0507",
+        "lossless": true
+      }
+    ]
+  },
+  "fitting": {
+    "uniformScale": 0.5086688153556882,
+    "sourceBow": "-X",
+    "rotationYRadians": 1.5707963267948966,
+    "translation": [
+      -0.02179743787268144,
+      -0.85,
+      0
+    ],
+    "draft": 0.85,
+    "footprintPolicy": "Conservative full-model length/beam includes bow, cabin and sail overhangs.",
+    "flotation": "Rigid level hull at waterlineY 0; no authored wave or support deformation."
+  },
+  "notes": "Original hull, cargo, sail, materials, UVs and winding retained without simplification. Single base-colour map reduced from 2048 to 512px; no original authoring model is published."
+}
