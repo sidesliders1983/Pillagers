@@ -39,7 +39,7 @@ export class SocialEncounters {
         return { ...state, cooldown: Math.max(0, state.cooldownUntil - this.time) };
     }
     activePairs() { return this.pairs.map(pair => ({ ...pair })); }
-    blocked(a: string, b: string) { return this.released.has(this.key(a, b)); }
+    blocked(a: string, b: string) { return this.released.size > 0 && this.released.has(this.key(a, b)); }
     eligible(actor: EncounterActor) {
         const state = this.status(actor.key);
         return !actor.busy && actor.enabled && state.state === 'none' &&
@@ -108,14 +108,20 @@ export class SocialEncounters {
         for (const pair of this.pairs)
             if (this.time + 1e-8 >= pair.endsAt) this.finish(pair);
         this.pairs = this.pairs.filter(pair => this.time + 1e-8 < pair.endsAt);
-        for (let i = 0; i < actors.length; i++) for (let j = i + 1; j < actors.length; j++) {
-            const a = actors[i], b = actors[j];
-            if (!this.eligible(a) || !this.eligible(b) || this.blocked(a.key, b.key)) continue;
-            const dx = b.x - a.x, dz = b.z - a.z, distance = Math.hypot(dx, dz);
-            const clearance = a.radius + b.radius;
-            if (distance > this.config.conversationDistance || distance < clearance) continue;
-            if (!this.approaching(a, b) || !canMeet(a, b)) continue;
-            this.reserve(a.key, b.key, this.config.conversationSeconds, 'resident');
+        const reach = this.config.conversationDistance;
+        for (let i = 0; i < actors.length; i++) {
+            const a = actors[i];
+            if (!this.eligible(a)) continue;
+            for (let j = i + 1; j < actors.length; j++) {
+                const b = actors[j];
+                const dx = b.x - a.x, dz = b.z - a.z;
+                if (Math.abs(dx) > reach || Math.abs(dz) > reach) continue;
+                const distance = Math.hypot(dx, dz);
+                if (distance > reach || distance < a.radius + b.radius) continue;
+                if (!this.eligible(b) || this.blocked(a.key, b.key) ||
+                    !this.approaching(a, b) || !canMeet(a, b)) continue;
+                if (this.reserve(a.key, b.key, this.config.conversationSeconds, 'resident')) break;
+            }
         }
     }
 }

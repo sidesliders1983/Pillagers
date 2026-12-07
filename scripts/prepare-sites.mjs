@@ -12,6 +12,8 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve, relative, sep } from 'node:path';
+import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
@@ -93,8 +95,27 @@ if (existsSync(targetManifest)
     throw new Error('The destination checkout belongs to another Site.');
 }
 
-const preparedBindings = await preparedBindingExclusions(sourceDirectory, buildDirectory);
-const preparedModels = await preparedModelPublication(sourceDirectory, buildDirectory);
+const compactMarker = join(buildDirectory, 'game-package.json');
+const compact = existsSync(compactMarker) ? JSON.parse(readFileSync(compactMarker, 'utf8')) : null;
+const proofDirectory = compact ? join(sourceDirectory, 'public') : buildDirectory;
+const preparedBindings = await preparedBindingExclusions(sourceDirectory, proofDirectory);
+const preparedModels = await preparedModelPublication(sourceDirectory, proofDirectory);
+if (compact) {
+    if (compact.schemaVersion !== 1 || compact.directCharacterAsset !== '/game-assets/human/Human_LOD2.glb'
+        || JSON.stringify(compact.routes) !== JSON.stringify(['/', '/fjord-play']))
+        throw new Error('Review the compact game publication contract.');
+    // The alpha has already omitted the reconstructed originals. Check the actual shipped
+    // representations against the original source catalog, including the direct fallback.
+    const { loadTypeScript } = await import(pathToFileURL(join(sourceDirectory, 'scripts/load-typescript.mjs')).href);
+    const { preparedCharacterCatalog } = loadTypeScript(pathToFileURL(join(sourceDirectory, 'src/characters/PreparedCharacterCatalog.ts')));
+    for (const entry of preparedCharacterCatalog.entries) {
+        const direct = entry.originalPath === compact.directCharacterAsset;
+        const path = direct ? entry.originalPath : entry.path;
+        const bytes = readFileSync(join(buildDirectory, path.slice(1)));
+        if (createHash('sha256').update(bytes).digest('hex') !== (direct ? entry.originalSha256 : entry.sha256))
+            throw new Error('Compact game character bytes differ from the verified publication: ' + path);
+    }
+}
 
 // Validate before replacing the previous publication snapshot.
 let fileCount = 0;
@@ -146,7 +167,7 @@ cpSync(buildDirectory, outputDirectory, {
     filter: file => !excludePublication(file),
 });
 writeFileSync(join(outputDirectory, 'site-version.json'),
-    JSON.stringify({ ...provenance, buildInfo, sourceArtifact: { contentHash: sourceArtifact.contentHash, excludedFiles, preparedModels: preparedModels.provenance } }, null, 2) + '\n');
+    JSON.stringify({ ...provenance, buildInfo, sourceArtifact: { contentHash: sourceArtifact.contentHash, excludedFiles, preparedModels: preparedModels.provenance, ...(compact && { gamePackage: compact }) } }, null, 2) + '\n');
 
 // The hosted game has one direct entry alongside the root index.
 for (const route of routes) {

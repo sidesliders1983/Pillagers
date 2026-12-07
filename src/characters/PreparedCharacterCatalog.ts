@@ -136,7 +136,25 @@ export const preparedCharacterCatalog = {
             "originalBytes": 1854404,
             "path": "/game-assets/character-sources/e7fc04c0cf3158fb9a8e.bin",
             "sha256": "e7fc04c0cf3158fb9a8e98ceb50a4c4fcfc4f27a3af0cff1c4075aaaf9dcef0a",
-            "bytes": 361547
+            "bytes": 361547,
+            "bindingLods": {
+                "prefixEnd": 514,
+                "suffixStart": 1840864,
+                "values": [
+                    [
+                        518,
+                        613691
+                    ],
+                    [
+                        613696,
+                        1227187
+                    ],
+                    [
+                        1227192,
+                        1840864
+                    ]
+                ]
+            }
         },
         {
             "originalPath": "/character-lab/modules/female-hair/knotted-braid.glb",
@@ -152,7 +170,25 @@ export const preparedCharacterCatalog = {
             "originalBytes": 2075264,
             "path": "/game-assets/character-sources/ad4a4c3de303048f7dce.bin",
             "sha256": "ad4a4c3de303048f7dce6b6b63ce2278b4299e39411679794d86d009ebc82b8a",
-            "bytes": 373303
+            "bytes": 373303,
+            "bindingLods": {
+                "prefixEnd": 517,
+                "suffixStart": 2060649,
+                "values": [
+                    [
+                        521,
+                        688737
+                    ],
+                    [
+                        688742,
+                        1374621
+                    ],
+                    [
+                        1374626,
+                        2060649
+                    ]
+                ]
+            }
         },
         {
             "originalPath": "/character-lab/modules/female-hair/mid-hair-knotted.glb",
@@ -168,7 +204,25 @@ export const preparedCharacterCatalog = {
             "originalBytes": 3907239,
             "path": "/game-assets/character-sources/dd48cc74ba0a5c56cc7b.bin",
             "sha256": "dd48cc74ba0a5c56cc7b7df40aca9acf5fbbf95f0b9581ae71ad740aae1783a8",
-            "bytes": 755873
+            "bytes": 755873,
+            "bindingLods": {
+                "prefixEnd": 514,
+                "suffixStart": 3877569,
+                "values": [
+                    [
+                        518,
+                        1290927
+                    ],
+                    [
+                        1290932,
+                        2582148
+                    ],
+                    [
+                        2582153,
+                        3877569
+                    ]
+                ]
+            }
         },
         {
             "originalPath": "/character-lab/modules/female-hair/mid-wavy-long.glb",
@@ -184,7 +238,25 @@ export const preparedCharacterCatalog = {
             "originalBytes": 3256054,
             "path": "/game-assets/character-sources/7e689f976d7ae94f6b88.bin",
             "sha256": "7e689f976d7ae94f6b88b465d9eb48019e387cd8d61c577df246924a0e74c700",
-            "bytes": 313907
+            "bytes": 313907,
+            "bindingLods": {
+                "prefixEnd": 505,
+                "suffixStart": 3229443,
+                "values": [
+                    [
+                        509,
+                        1040741
+                    ],
+                    [
+                        1040746,
+                        2135526
+                    ],
+                    [
+                        2135531,
+                        3229443
+                    ]
+                ]
+            }
         },
         {
             "originalPath": "/character-lab/modules/manual-beards/braid.glb",
@@ -200,7 +272,25 @@ export const preparedCharacterCatalog = {
             "originalBytes": 3070706,
             "path": "/game-assets/character-sources/5e19eb6f7877ffd7b387.bin",
             "sha256": "5e19eb6f7877ffd7b387e44cf4309dc0d57538d50256b6b889b09fdda3a79af5",
-            "bytes": 309901
+            "bytes": 309901,
+            "bindingLods": {
+                "prefixEnd": 506,
+                "suffixStart": 3045225,
+                "values": [
+                    [
+                        510,
+                        1018263
+                    ],
+                    [
+                        1018268,
+                        2032862
+                    ],
+                    [
+                        2032867,
+                        3045225
+                    ]
+                ]
+            }
         },
         {
             "originalPath": "/character-lab/modules/manual-beards/double.glb",
@@ -216,7 +306,25 @@ export const preparedCharacterCatalog = {
             "originalBytes": 3131369,
             "path": "/game-assets/character-sources/8ca00b6248f9f499800a.bin",
             "sha256": "8ca00b6248f9f499800a8f97fff14a01501bf8d3a7ac552224d90c7f8a924d82",
-            "bytes": 333243
+            "bytes": 333243,
+            "bindingLods": {
+                "prefixEnd": 506,
+                "suffixStart": 3106428,
+                "values": [
+                    [
+                        510,
+                        1040019
+                    ],
+                    [
+                        1040024,
+                        2074555
+                    ],
+                    [
+                        2074560,
+                        3106428
+                    ]
+                ]
+            }
         },
         {
             "originalPath": "/character-lab/modules/manual-beards/normal.glb",
@@ -232,7 +340,25 @@ export const preparedCharacterCatalog = {
             "originalBytes": 2904604,
             "path": "/game-assets/character-sources/dc0486ec6b5ecae910c8.bin",
             "sha256": "dc0486ec6b5ecae910c8cb3a9027f8f46797b1966925432a563a58e8fb063a45",
-            "bytes": 308525
+            "bytes": 308525,
+            "bindingLods": {
+                "prefixEnd": 507,
+                "suffixStart": 2881518,
+                "values": [
+                    [
+                        511,
+                        962753
+                    ],
+                    [
+                        962758,
+                        1924070
+                    ],
+                    [
+                        1924075,
+                        2881518
+                    ]
+                ]
+            }
         },
         {
             "originalPath": "/character-lab/modules/manual-beards/pointed.glb",
@@ -248,7 +374,25 @@ export const preparedCharacterCatalog = {
             "originalBytes": 2956229,
             "path": "/game-assets/character-sources/910f6201c053f9bdb127.bin",
             "sha256": "910f6201c053f9bdb127b9cfebe08228f559d31f0dc7e24b180e92008c34ef41",
-            "bytes": 475149
+            "bytes": 475149,
+            "bindingLods": {
+                "prefixEnd": 3510,
+                "suffixStart": 2935844,
+                "values": [
+                    [
+                        3514,
+                        978394
+                    ],
+                    [
+                        978399,
+                        1957226
+                    ],
+                    [
+                        1957231,
+                        2935844
+                    ]
+                ]
+            }
         },
         {
             "originalPath": "/character-lab/modules/manual-braided-hair/braided.glb",
@@ -264,7 +408,25 @@ export const preparedCharacterCatalog = {
             "originalBytes": 3619922,
             "path": "/game-assets/character-sources/f11110790ebb9727918e.bin",
             "sha256": "f11110790ebb9727918eb4f56b0d4b91ce8a22be4682cf60b945212a88b6d953",
-            "bytes": 554138
+            "bytes": 554138,
+            "bindingLods": {
+                "prefixEnd": 502,
+                "suffixStart": 3592437,
+                "values": [
+                    [
+                        506,
+                        1198222
+                    ],
+                    [
+                        1198227,
+                        2395267
+                    ],
+                    [
+                        2395272,
+                        3592437
+                    ]
+                ]
+            }
         },
         {
             "originalPath": "/character-lab/modules/manual-hair/short.glb",
@@ -280,7 +442,25 @@ export const preparedCharacterCatalog = {
             "originalBytes": 4702561,
             "path": "/game-assets/character-sources/f5587b9047abd0c59d57.bin",
             "sha256": "f5587b9047abd0c59d57846fa51ce1db7aa79d5d359dbe7ad2948985ea3a7705",
-            "bytes": 794868
+            "bytes": 794868,
+            "bindingLods": {
+                "prefixEnd": 503,
+                "suffixStart": 4666081,
+                "values": [
+                    [
+                        507,
+                        1554243
+                    ],
+                    [
+                        1554248,
+                        3110166
+                    ],
+                    [
+                        3110171,
+                        4666081
+                    ]
+                ]
+            }
         },
         {
             "originalPath": "/character-lab/modules/manual-hair/short2.glb",
@@ -296,7 +476,25 @@ export const preparedCharacterCatalog = {
             "originalBytes": 5508145,
             "path": "/game-assets/character-sources/2469c91b4ee64b0568b3.bin",
             "sha256": "2469c91b4ee64b0568b3e64960aff6b9ec993c4cd0821c8814d1d12d81eb4f48",
-            "bytes": 910926
+            "bytes": 910926,
+            "bindingLods": {
+                "prefixEnd": 498,
+                "suffixStart": 5469085,
+                "values": [
+                    [
+                        502,
+                        1822971
+                    ],
+                    [
+                        1822976,
+                        3645141
+                    ],
+                    [
+                        3645146,
+                        5469085
+                    ]
+                ]
+            }
         },
         {
             "originalPath": "/character-lab/modules/manual-long-hair/long-2.glb",

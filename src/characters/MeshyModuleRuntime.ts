@@ -2,14 +2,15 @@ import type { NativeEncounterPoseRequest } from './NativeEncounterPose';
 import { nativeCombatEquipmentRole } from './NativeCombatEquipmentCatalog';
 import { NativeEncounterBodyEnvelope, nativePropFrame, placeNativeArm, rotateNativeBoneWorld } from './NativeEncounterArmPose';
 import {
- BufferAttribute, type BufferGeometry, Color, Group, Material, Matrix3, Matrix4, Mesh,
+ BufferAttribute, BufferGeometry, Color, Group, Material, Matrix3, Matrix4, Mesh,
  MeshStandardMaterial, Quaternion, SkinnedMesh, Vector3,
 } from 'three';
+import {deinterleaveGeometry} from 'three/addons/utils/BufferGeometryUtils.js';
 import type {GLTF} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshyBodyFitAdapter, anchorPoint} from './MeshyBodyFitAdapter';
 import {ModuleBindingV2} from './BodyFitAdapter';
 import {fitNativeHeadwear} from './NativeHeadwearFit';
-import { fitNativeFacialModule } from './NativeFacialGeometry';
+import { bakeNativeFacialGeometry, fitNativeFacialModule } from './NativeFacialGeometry';
 import {NativeHairRig} from './NativeHairRig';
 import {maskedBodyGeometry} from './BodyCoverage';
 import {sewModuleOpenings, weldModuleOpeningCorners} from './ModuleRims';
@@ -18,14 +19,67 @@ import {HumanProfile} from './UniversalHumanProfile';
 import {validatePreparedOutfit, validateArmorUnderlayFit, preparedCoverage, preparedCoverageMaterial, preparedModuleCoverage, preparedNeckMaterial} from './PreparedNativeOutfit';
 import { characterSync, type CharacterPreparationObserver } from './CharacterPreparation';
 
-export interface NativeModuleSource {asset: CharacterAsset; source: GLTF; binding: ModuleBindingV2;}
-interface ModulePart {original: Mesh; mesh: Mesh; start: number; count: number;}
+export interface NativeModuleSource {asset: CharacterAsset; source: Pick<GLTF, 'scene' | 'animations'>; binding: ModuleBindingV2;}
+interface ModulePart {original: Mesh; mesh: Mesh; start: number; count: number; releaseShared?: () => void;}
+const immutableWorldBindings = new WeakSet<ModuleBindingV2>();
+function freezeParsedBinding(value: unknown): void {
+ if (!value || typeof value !== 'object') return;
+ for (const child of Array.isArray(value) ? value : Object.values(value)) freezeParsedBinding(child);
+ Object.freeze(value);
+}
+export function freezeWorldBinding(binding: ModuleBindingV2) {
+ freezeParsedBinding(binding);
+ immutableWorldBindings.add(binding);
+}
+export function isImmutableWorldBinding(binding: ModuleBindingV2) { return immutableWorldBindings.has(binding); }
+
+/** Only unmodified, pre-fitted world garments/equipment can share their transformed
+ * vertex buffers. Each skinned mesh continues to own its skeleton binding and materials. */
+const preparedGeometry = new WeakMap<BufferGeometry, Map<string, {geometry: BufferGeometry; users: number}>>();
+function sharePreparedGeometry(part: ModulePart, inverseEncoding: Matrix4) {
+ const original = part.original.geometry;
+ let variants = preparedGeometry.get(original);
+ if (!variants) preparedGeometry.set(original, variants = new Map());
+ const key = JSON.stringify([inverseEncoding.elements, original.index?.id, original.index?.version,
+  Object.entries(original.attributes).map(([name, attribute]) => [name, attribute.itemSize, attribute.normalized,
+   ...('data' in attribute ? [attribute.data.uuid, attribute.data.version, attribute.offset]
+    : [attribute.id, attribute.version])])]);
+ let entry = variants.get(key);
+ if (!entry) {
+  const geometry = original.clone();
+  // glTF may represent float vertices and integer joints as different typed views
+  // of the same interleaved buffer. WebGL would upload the whole buffer twice.
+  deinterleaveGeometry(geometry);
+  const joints = geometry.getAttribute('skinIndex') as BufferAttribute;
+  if (!joints.normalized && joints.array instanceof Uint16Array && joints.array.every(joint => joint < 256))
+   geometry.setAttribute('skinIndex', new BufferAttribute(new Uint8Array(joints.array), joints.itemSize));
+  if (geometry.index?.array instanceof Uint32Array && geometry.getAttribute('position').count <= 65535)
+   geometry.setIndex(new BufferAttribute(new Uint16Array(geometry.index.array), 1));
+  geometry.applyMatrix4(inverseEncoding);
+  geometry.computeBoundingSphere();
+  variants.set(key, entry = {geometry, users: 0});
+ }
+ entry.users++;
+ part.mesh.geometry = entry.geometry;
+ part.releaseShared = () => {
+  if (--entry.users === 0) {
+   entry.geometry.dispose();
+   variants.delete(key);
+  }
+ };
+}
+function releasePartGeometry(part: ModulePart) {
+ if (part.releaseShared) {
+  part.releaseShared();
+  part.releaseShared = undefined;
+ } else part.mesh.geometry.dispose();
+}
 interface ModuleRecord {source: NativeModuleSource; group: Group; parts: ModulePart[]; hairRig?: NativeHairRig;}
 
 function fail(ok: unknown, message: string): asserts ok {
  if (!ok) throw new Error(message);
 }
-function sourceMeshes(source: GLTF) {
+function sourceMeshes(source: Pick<GLTF, 'scene'>) {
  const meshes: Mesh[] = [];
  source.scene.traverse(node => {if ((node as Mesh).isMesh) meshes.push(node as Mesh);});
  return meshes;
@@ -244,7 +298,7 @@ export class MeshyModuleRuntime {
  fitRuns = 0;
  lastFitMilliseconds = 0;
 
- constructor(readonly fit: MeshyBodyFitAdapter, private observe?: CharacterPreparationObserver) {}
+ constructor(readonly fit: MeshyBodyFitAdapter, private observe?: CharacterPreparationObserver, private bakeFace = false) {}
 
  install(sources: NativeModuleSource[], profile: HumanProfile) {
   characterSync(this.observe, 'module-binding-validation', () => {
@@ -285,7 +339,7 @@ export class MeshyModuleRuntime {
    group.name = asset.id;
    let start = 0;
    const parts = originals.map(original => {
-    const geometry = original.geometry.clone();
+    const geometry = binding.dependency ? original.geometry.clone() : new BufferGeometry();
     const material = providerOriginal(binding)
      ? Array.isArray(original.material) ? original.material.map(cloneMaterial) : cloneMaterial(original.material)
      : new MeshStandardMaterial({color: 0xffffff, vertexColors: true, roughness: 1,
@@ -295,7 +349,7 @@ export class MeshyModuleRuntime {
     mesh.castShadow = true;
     mesh.frustumCulled = false;
     group.add(mesh);
-    const count = geometry.getAttribute('position').count;
+    const count = original.geometry.getAttribute('position').count;
     const part = {original, mesh, start, count};
     start += count;
     return part;
@@ -311,7 +365,24 @@ export class MeshyModuleRuntime {
  private fitPart(record: ModuleRecord, part: ModulePart, inverseEncoding: Matrix4, profile: HumanProfile) {
   const {source} = record;
   const {mesh, original, start, count} = part;
-  mesh.geometry.dispose();
+  if (source.binding.precomputedNative && isImmutableWorldBinding(source.binding)
+   && (source.asset.type === 'garment' || source.asset.type === 'equipment')
+   && ![...this.records.values()].some(({source: upper}) => {
+    const layer = upper.binding.bodyArmorLayer;
+    const prepared = upper.binding.precomputedNative;
+    return layer?.underlayId === source.asset.id && layer.underlayFit?.meshName === original.name
+     || prepared?.version === 3 && prepared.lowerUnderlap?.id === source.asset.id;
+   })) {
+   const previous = part.releaseShared;
+   if (!previous) mesh.geometry.dispose();
+   sharePreparedGeometry(part, inverseEncoding);
+   previous?.();
+   const skin = mesh as SkinnedMesh;
+   skin.bind(this.fit.nativeSkeleton, this.fit.mesh.bindMatrix);
+   skin.bindMatrixInverse.copy(this.fit.mesh.bindMatrixInverse);
+   return;
+  }
+  releasePartGeometry(part);
   mesh.geometry = original.geometry.clone();
   const position = mesh.geometry.getAttribute('position');
   if (source.binding.precomputedNative) {
@@ -598,6 +669,11 @@ export class MeshyModuleRuntime {
  }
 
  private finishRefit(started: number) {
+  const mesh = this.fit.mesh;
+  if (this.bakeFace && this.fit.facialIdentity && mesh.morphTargetInfluences) {
+   this.mask = bakeNativeFacialGeometry(mesh.geometry, mesh.morphTargetInfluences, mesh.geometry !== this.fit.sourceGeometry);
+   mesh.geometry = this.mask;
+  }
   if ([...this.records.keys()].some(id => id.startsWith('equipment/native-'))) this.encounterBody();
   this.fitRuns++;
   this.lastFitMilliseconds = performance.now() - started;
@@ -890,8 +966,9 @@ export class MeshyModuleRuntime {
   record.hairRig?.dispose();
   record.group.removeFromParent();
   const materials = new Set<Material>();
-  for (const {mesh} of record.parts) {
-   mesh.geometry.dispose();
+  for (const part of record.parts) {
+   const mesh = part.mesh;
+   releasePartGeometry(part);
    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) materials.add(material);
   }
   // Material.dispose does not dispose its texture maps; cached source maps are shared.

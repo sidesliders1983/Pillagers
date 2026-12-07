@@ -50,8 +50,15 @@ export function planRoute(context: LandRouteContext, target: Point2, origin?: Po
     const sampleRate = options.strictNavigation ? 2 : 1;
     const free = (p: Point2) => !context.exclusions?.some(b =>
         p.x >= b.minX - .4 && p.x <= b.maxX + .4 && p.z >= b.minZ - .4 && p.z <= b.maxZ + .4);
-    const safe = (i: number) => i >= 0 && i < nav.cells.length && nav.cells[i] && inside(point(i)) &&
-        free(point(i)) && surface.surfaceHeightAt(point(i).x, point(i).z) > world.waterLevel + .25;
+    const tested = new Uint8Array(nav.cells.length);
+    const safe = (i: number) => {
+        if (i < 0 || i >= nav.cells.length || !nav.cells[i]) return false;
+        if (!tested[i]) {
+            const p = point(i);
+            tested[i] = inside(p) && free(p) && surface.surfaceHeightAt(p.x, p.z) > world.waterLevel + .25 ? 1 : 2;
+        }
+        return tested[i] === 1;
+    };
     let end = index(target);
     const adjusted = !safe(end);
     if (surface.surfaceHeightAt(target.x, target.z) <= world.waterLevel + .25)
@@ -130,7 +137,7 @@ export function planRoute(context: LandRouteContext, target: Point2, origin?: Po
         while (i > 0) {
             const parent = (i - 1) >> 1;
             if (!less(heap[i], heap[parent])) break;
-            [heap[i], heap[parent]] = [heap[parent], heap[i]]; i = parent;
+            heap[i] = heap[parent]; heap[parent] = entry; i = parent;
         }
     };
     const pop = () => {
@@ -142,7 +149,7 @@ export function planRoute(context: LandRouteContext, target: Point2, origin?: Po
                 if (child >= heap.length) break;
                 if (child + 1 < heap.length && less(heap[child + 1], heap[child])) child++;
                 if (!less(heap[child], heap[i])) break;
-                [heap[i], heap[child]] = [heap[child], heap[i]]; i = child;
+                heap[i] = heap[child]; heap[child] = last; i = child;
             }
         }
         return first;
@@ -154,25 +161,31 @@ export function planRoute(context: LandRouteContext, target: Point2, origin?: Po
     };
     costs[start] = 0; parents[start] = start; push({ id: start, score: estimate(start), cost: 0 });
     let expanded = 0;
+    const neighbours = new Int32Array(8);
     while (heap.length && expanded++ < 40000) {
         const current = pop(), i = current.id;
         if (current.cost !== costs[i]) continue;
         if (i === end) break;
         const col = i % nav.columns, row = Math.floor(i / nav.columns);
-        const neighbours = [col > 0 ? i - 1 : -1, col < nav.columns - 1 ? i + 1 : -1,
-            row > 0 ? i - nav.columns : -1, row < nav.rows - 1 ? i + nav.columns : -1];
+        let count = 0;
+        if (col > 0) neighbours[count++] = i - 1;
+        if (col < nav.columns - 1) neighbours[count++] = i + 1;
+        if (row > 0) neighbours[count++] = i - nav.columns;
+        if (row < nav.rows - 1) neighbours[count++] = i + nav.columns;
         if (eightWay) {
-            for (const dz of [-1, 1]) for (const dx of [-1, 1]) {
+            for (let dz = -1; dz <= 1; dz += 2) for (let dx = -1; dx <= 1; dx += 2) {
                 if (col + dx >= 0 && col + dx < nav.columns && row + dz >= 0 && row + dz < nav.rows &&
-                    safe(i + dx) && safe(i + dz * nav.columns)) neighbours.push(i + dx + dz * nav.columns);
+                    safe(i + dx) && safe(i + dz * nav.columns)) neighbours[count++] = i + dx + dz * nav.columns;
             }
         }
-        for (const next of neighbours) {
+        const a = point(i);
+        for (let j = 0; j < count; j++) {
+            const next = neighbours[j];
             if (!safe(next)) continue;
             const diagonal = col !== next % nav.columns && row !== Math.floor(next / nav.columns);
             const nextCost = costs[i] + (diagonal ? Math.SQRT2 : 1);
             if (costs[next] <= nextCost) continue;
-            const a = point(i), b = point(next);
+            const b = point(next);
             if (options.strictExclusions && context.exclusions?.some(bounds =>
                 segmentIntersectsBounds(a, b, bounds, .4))) continue;
             let passable = true;

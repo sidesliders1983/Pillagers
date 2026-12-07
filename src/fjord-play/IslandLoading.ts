@@ -475,13 +475,22 @@ export class IslandLoading {
         const endYaw = Math.atan2(offset[0], offset[2]);
         const endElevation = Math.atan2(offset[1], Math.hypot(offset[0], offset[2]));
         controller.setView(start);
-        let elapsed = 0, last = performance.now();
+        let elapsed = 0, last = performance.now(), visible = !document.hidden;
+        const advance = (now: number) => {
+            if (visible) elapsed += Math.max(0, now - last);
+            last = now;
+        };
+        const visibilityChanged = () => {
+            advance(performance.now());
+            visible = !document.hidden;
+        };
+        document.addEventListener('visibilitychange', visibilityChanged);
         try {
             while (elapsed < 2600 && !this.skipped && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
                 this.check();
-                const now = await new Promise<number>(resolve => requestAnimationFrame(resolve));
-                if (!document.hidden) elapsed += Math.min(50, now - last);
-                last = now;
+                await new Promise<number>(resolve => requestAnimationFrame(resolve));
+                // Camera interpolation follows visible wall time even on a slow renderer.
+                advance(performance.now());
                 const t = Math.min(1, elapsed / 2600), blend = t * t * (3 - 2 * t);
                 const lerp = (a: number[], b: number[]) => a.map((v, i) => v + (b[i] - v) * blend);
                 const target = lerp(start.target, end.target);
@@ -499,6 +508,7 @@ export class IslandLoading {
             controller.setView(end);
             this.evidence.arrived = performance.now();
         } finally {
+            document.removeEventListener('visibilitychange', visibilityChanged);
             camera.far = oldFar; camera.updateProjectionMatrix();
         }
     }

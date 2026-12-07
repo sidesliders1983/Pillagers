@@ -255,3 +255,73 @@ test('posed body surface keeps source vertex correspondence after wardrobe cover
         }
     } finally { human.dispose(); }
 });
+
+test('Low world bakes the native facial shader result after coverage and refits while preserving socket and animation inputs', async t => {
+    const { FjordWardrobe } = load('../src/fjord-play/FjordWardrobe.ts');
+    const { projectResidentAppearance } = load('../src/characters/ResidentAppearance.ts');
+    const { createCampaign } = load('../src/simulation/SimulationCore.ts');
+    const family = createCampaign(32, {}, {}, {}, {}, {}, {}, 'summer-800-v1');
+    const appearance = projectResidentAppearance(family, 'founder-1');
+    const corrected = projectResidentAppearance(family, 'founder-6');
+    const lowFactory = new MeshyHumanFactory(async url =>
+        loader.parseAsync(buffer(await readFile('public' + url.split('?')[0])), ''),
+        async url => buffer(await readFile('public' + url.split('?')[0])), { bakeWorldFace: true });
+    const low = await lowFactory.createWorld(appearance.dna, undefined, appearance.face);
+    const reference = await factory.createWorld(appearance.dna, undefined, appearance.face);
+    const wardrobe = new FjordWardrobe(lowFactory, message => { throw new Error(message); });
+    const originalWardrobe = new FjordWardrobe(factory, message => { throw new Error(message); });
+
+    function parity() {
+        const rendered = low.fit.mesh.geometry, live = reference.fit.mesh.geometry;
+        assert.deepEqual(rendered.morphAttributes, {});
+        assert.deepEqual(low.fit.mesh.morphTargetInfluences, reference.fit.mesh.morphTargetInfluences);
+        assert.equal(low.fit.sourceGeometry.morphAttributes.position.length, 9);
+        assert.equal(low.fit.mesh.skeleton, low.fit.nativeSkeleton);
+        assert.deepEqual(low.fit.socketFrame('socket_face'), reference.fit.socketFrame('socket_face'));
+        assert.deepEqual(rendered.index.array, live.index.array);
+        for (const name of ['position', 'normal']) {
+            const base = live.getAttribute(name), baked = rendered.getAttribute(name);
+            const targets = live.morphAttributes[name];
+            for (let vertex = 0; vertex < base.count; vertex++) {
+                for (let component = 0; component < 3; component++) {
+                    let expected = Math.fround(base.getComponent(vertex, component));
+                    for (let i = 0; i < targets.length; i++)
+                        expected = Math.fround(expected + Math.fround(targets[i].getComponent(vertex, component) *
+                            Math.fround(reference.fit.mesh.morphTargetInfluences[i])));
+                    assert.equal(baked.getComponent(vertex, component), expected);
+                }
+            }
+        }
+        for (const name of ['skinWeight', 'skinIndex', 'uv']) {
+            const source = live.getAttribute(name), actual = rendered.getAttribute(name);
+            for (let i = 0; i < source.count; i++) for (let c = 0; c < source.itemSize; c++)
+                assert.equal(actual.getComponent(i, c), source.getComponent(i, c));
+        }
+    }
+    try {
+        parity();
+        const entity = { kind: 'persona', id: 'founder-1', dna: appearance.dna,
+            status: { living: true, sex: appearance.dna.sex, occupation: family.personas['founder-1'].occupation } };
+        await wardrobe.reconcile(low, entity);
+        await originalWardrobe.reconcile(reference, entity);
+        parity();
+        const body = low.fit.mesh.geometry;
+        const vertices = body.getAttribute('position').count;
+        const cpuBytes = Object.values(reference.fit.mesh.geometry.morphAttributes)
+            .flat().reduce((sum, attr) => sum + attr.array.byteLength, 0);
+        const gpuBytes = vertices * 2 * 4 * 4 * 9;
+        t.diagnostic(JSON.stringify({ vertices, removedCpuMorphBytes: cpuBytes, removedGpuAtlasBytesBeforePadding: gpuBytes }));
+        let disposed = 0;
+        body.addEventListener('dispose', () => disposed++);
+        for (const h of [low, reference]) { h.setAnimation('Run'); h.update(.1); }
+        assert.equal(low.fit.mesh.geometry, body);
+        assert.deepEqual(low.fit.surface('posed').positions, reference.fit.surface('posed').positions);
+        for (const h of [low, reference]) h.applyDNA(appearance.dna, undefined, { face: corrected.face });
+        assert.equal(disposed, 1);
+        parity();
+        for (const h of [low, reference]) h.sampleNativeNeutral();
+        parity();
+        for (const h of [low, reference]) h.setAnimation('Walk');
+        parity();
+    } finally { low.dispose(); reference.dispose(); }
+});

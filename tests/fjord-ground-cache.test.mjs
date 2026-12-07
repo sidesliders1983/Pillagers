@@ -100,3 +100,20 @@ test('settlement caches stay bounded per world and never cross geography instanc
     assert.deepEqual(projectFjordGround(another.world, sites[0].entities, sites[0].campfire), first);
     assert.equal(another.reads(), 1, 'Another geography must perform its own terrain queries');
 });
+
+test('local wear raster matches full-grid distances at fractional plot and path boundaries', () => {
+    const { fjordGroundWeights } = load('../src/fjord-play/FjordGround.ts');
+    const { world } = flatWorld();
+    world.terrain.heights[15 * 31 + 16] = -1;
+    const plot = { x: 4.25, z: 2.5, halfWidth: 3.75, halfDepth: 3 };
+    const grass = { x: 0, z: 4, halfWidth: 2, halfDepth: 2 };
+    const points = [{ x: 1.4, z: 1 }, { x: 3.6, z: -.5 }, { x: -61, z: -60 }];
+    const ground = { plots: [{ id: 'house', plot }], paths: [{ from: 'house', to: 'fire', points }] };
+    const expected = world.terrain.heights.map((height, index) => {
+        const x = -60 + index % 31 * 4, z = -60 + Math.floor(index / 31) * 4;
+        if (height < 0 || Math.abs(x - grass.x) <= grass.halfWidth && Math.abs(z - grass.z) <= grass.halfDepth) return 0;
+        const distance = Math.max(0, Math.abs(x - plot.x) - plot.halfWidth, Math.abs(z - plot.z) - plot.halfDepth);
+        return Math.max(0, 1 - distance, ...points.map(p => 1 - Math.hypot(x - p.x, z - p.z) / 1.5));
+    });
+    assert.deepEqual(fjordGroundWeights(world, ground, [grass]), expected);
+});

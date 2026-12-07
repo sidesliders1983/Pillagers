@@ -1,11 +1,18 @@
 import {Box3,Group,Object3D,Vector3,Mesh,Texture} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {AssetManager} from '../core/AssetManager';
+import {sizeModelTextures} from '../core/ModelTextureSize';
+import {compactGameBuild, compactPineScene} from '../config/GamePackageTextures';
+import {compactModelPixels} from '../config/ModelTextureAssets';
+import type {PresentationQuality} from '../config/PresentationQuality';
 import {NatureAssetKey} from '../config/NatureAssets';
 
 /** Static pinned Large preset at the existing three conifer role heights; shared by Lab and Fjordside. */
-export async function loadPineModels(assets:AssetManager){
- const {scene:source}=await new GLTFLoader().loadAsync(import.meta.env.BASE_URL+'nature/ez-tree-pilot/pine-large-lossless.gltf');
+export async function loadPineModels(assets:AssetManager, quality: PresentationQuality = 'standard'){
+ const file = compactGameBuild && quality === 'low' ? compactPineScene : 'pine-large-lossless.gltf';
+ const {scene:source}=await new GLTFLoader().loadAsync(import.meta.env.BASE_URL+'nature/ez-tree-pilot/' + file);
+ // Resize the common source before the three height roles borrow its materials.
+ if (quality === 'low') await sizeModelTextures(source, compactModelPixels);
  source.updateMatrixWorld(true);
  const bounds=new Box3().setFromObject(source),center=bounds.getCenter(new Vector3()),sourceHeight=bounds.getSize(new Vector3()).y;
  if(!Number.isFinite(sourceHeight)||sourceHeight<=0)throw new Error('EZ-Tree pine has invalid source bounds');
@@ -23,16 +30,22 @@ export async function loadPineModels(assets:AssetManager){
  };
  return { resolve, dispose() {
   const resources = new Set<{dispose():void}>();
+  const bitmaps = new Set<ImageBitmap>();
   source.traverse(node => {
    if (!(node instanceof Mesh)) return;
    resources.add(node.geometry);
    for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
     resources.add(material);
     for (const value of Object.values(material)) {
-     if (value && typeof value === 'object' && 'isTexture' in value) resources.add(value as Texture);
+     if (value && typeof value === 'object' && 'isTexture' in value) {
+      const texture = value as Texture;
+      resources.add(texture);
+      if (typeof ImageBitmap !== 'undefined' && texture.image instanceof ImageBitmap) bitmaps.add(texture.image);
+     }
     }
    }
   });
   for (const resource of resources) resource.dispose();
+  for (const bitmap of bitmaps) bitmap.close();
  } };
 }

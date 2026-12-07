@@ -35,6 +35,7 @@ function fixture() {
     }
 
     class Loader {
+        register() { return this; }
         setDRACOLoader() { return this; }
         setMeshoptDecoder() { return this; }
         loadAsync(path) {
@@ -201,4 +202,56 @@ test('a missing manifest role does not leak already-started later models or star
         assert.deepEqual(state.scenes.at(-1).disposed, { geometry: 1, material: 1, texture: 1 });
         state.manager.dispose();
     } finally { state.restore(); }
+});
+
+test('published nature glTFs share one decoded atlas and close its bitmap exactly once at final release', async () => {
+    const three = await import('three');
+    const source = readFileSync('src/core/AssetManager.ts', 'utf8')
+        .replaceAll('import.meta.env.BASE_URL', "'https://nature.test/'");
+    const compiled = ts.transpileModule(source, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const module = { exports: {} };
+    new Function('require', 'module', 'exports', compiled)(name => name === 'three' ? three :
+        name.startsWith('.') ? load('../src/core/' + name + '.ts') : nativeRequire(name), module, module.exports);
+    const previous = { fetch: globalThis.fetch, self: globalThis.self, createImageBitmap: globalThis.createImageBitmap,
+        ProgressEvent: globalThis.ProgressEvent };
+    let atlasRequests = 0, decodes = 0, closes = 0;
+    globalThis.self = globalThis;
+    globalThis.ProgressEvent ??= class extends Event {};
+    globalThis.fetch = async request => {
+        const path = new URL(request.url ?? request).pathname;
+        if (path.endsWith('.png')) atlasRequests++;
+        return new Response(readFileSync('public' + path));
+    };
+    globalThis.createImageBitmap = async () => {
+        decodes++;
+        return { width: 1024, height: 1024, close() { closes++; } };
+    };
+    const manager = new module.exports.AssetManager();
+    try {
+        await Promise.all([manager.loadNature(), manager.loadNature()]);
+        const maps = new Set();
+        for (const id of natureAssetIds) manager.get(id).traverse(node => {
+            if (node.isMesh) maps.add(node.material.map);
+        });
+        assert.equal(atlasRequests, 1);
+        assert.equal(decodes, 1);
+        assert.equal(maps.size, 1);
+        assert.equal([...maps][0].colorSpace, three.SRGBColorSpace);
+        assert.equal([...maps][0].flipY, false);
+        assert.equal(closes, 0);
+        let textureDisposals = 0;
+        [...maps][0].addEventListener('dispose', () => textureDisposals++);
+        manager.dispose();
+        manager.dispose();
+        assert.equal(textureDisposals, 1);
+        assert.equal(closes, 1);
+    } finally {
+        manager.dispose();
+        for (const [key, value] of Object.entries(previous)) {
+            if (value === undefined) delete globalThis[key];
+            else globalThis[key] = value;
+        }
+    }
 });

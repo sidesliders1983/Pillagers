@@ -8,7 +8,12 @@ import type { FacialShapeV1 } from './FacialIdentity';
 import type { FacialPresentation } from './NativeFacialGeometry';
 const parents:Record<SocketName,string>={socket_head_top:'Head',socket_face:'Head',socket_jaw:'Head',socket_neck:'Neck',socket_back_head:'Head',socket_chest:'Spine2',socket_back:'Spine2',socket_shoulder_L:'LeftShoulder',socket_shoulder_R:'RightShoulder',socket_waist:'Hips',socket_hip_L:'Hips',socket_hip_R:'Hips',socket_hand_L:'LeftHand',socket_hand_R:'RightHand',socket_forearm_L:'LeftForeArm',socket_forearm_R:'RightForeArm'};
 /** A topology fingerprint supplements the exact GLB identity, including split render corners. */
-export function surfaceTopology(surface:BodySurface){let h=2166136261;for(const value of [...surface.positions,...surface.indices]){const word=Math.round(value*1e7);h=Math.imul(h^word,16777619);}return (h>>>0).toString(16).padStart(8,'0');}
+export function surfaceTopology(surface: BodySurface) {
+ let hash = 2166136261;
+ for (const values of [surface.positions, surface.indices])
+  for (const value of values) hash = Math.imul(hash ^ Math.round(value * 1e7), 16777619);
+ return (hash >>> 0).toString(16).padStart(8, '0');
+}
 export function nativeRegion(mesh: SkinnedMesh, vertex: number, point: Vector3): CoverageZone {
     // Some original neck vertices are weighted to an arm. Their geometric region
     // must still protect exposed neck skin from the sleeve coverage planes.
@@ -40,13 +45,44 @@ export function nativeRegion(mesh: SkinnedMesh, vertex: number, point: Vector3):
     return 'PELVIS';
 }
 const sourceSurfaces=new WeakMap<BufferGeometry,BodySurface>();
-const surfaceFacets=new WeakMap<BodySurface,{triangle:Triangle;ids:number[];min:Vector3;max:Vector3}[]>();
-export function closestSurface(surface:BodySurface,point:Vector3,zones?:readonly CoverageZone[]):SurfaceAnchor {
- let facets=surfaceFacets.get(surface);if(!facets){facets=[];for(let t=0;t<surface.indices.length;t+=3){const ids=surface.indices.slice(t,t+3),triangle=new Triangle(...ids.map(v=>new Vector3().fromArray(surface.positions,v*3)) as [Vector3,Vector3,Vector3]),box=new Box3().setFromPoints([triangle.a,triangle.b,triangle.c]);facets.push({triangle,ids:[...ids],min:box.min,max:box.max});}surfaceFacets.set(surface,facets);}
- let best=-1,distance=Infinity,bary=new Vector3(),hit=new Vector3(),q=new Vector3();
- facets.forEach((f,t)=>{if(zones&&!f.ids.every(v=>zones.includes(surface.regions[v])))return;
-  const dx=Math.max(f.min.x-point.x,0,point.x-f.max.x),dy=Math.max(f.min.y-point.y,0,point.y-f.max.y),dz=Math.max(f.min.z-point.z,0,point.z-f.max.z);if(dx*dx+dy*dy+dz*dz>distance)return;
-  f.triangle.closestPointToPoint(point,q);const d=q.distanceToSquared(point);if(d<distance){distance=d;best=t;hit.copy(q);f.triangle.getBarycoord(q,bary);}});
+// Keep only the six bounds per triangle. Vertex data already belongs to the source surface.
+const facetBounds = new WeakMap<BodySurface, Float64Array>();
+export function closestSurface(surface: BodySurface, point: Vector3, zones?: readonly CoverageZone[]): SurfaceAnchor {
+ const {indices, positions, regions} = surface;
+ let bounds = facetBounds.get(surface);
+ if (!bounds) {
+  bounds = new Float64Array(indices.length * 2);
+  for (let i = 0; i < indices.length; i += 3) {
+   const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
+   for (let axis = 0; axis < 3; axis++) {
+    bounds[i * 2 + axis] = Math.min(positions[a + axis], positions[b + axis], positions[c + axis]);
+    bounds[i * 2 + 3 + axis] = Math.max(positions[a + axis], positions[b + axis], positions[c + axis]);
+   }
+  }
+  facetBounds.set(surface, bounds);
+ }
+ const triangle = new Triangle(), hit = new Vector3(), q = new Vector3(), bary = new Vector3();
+ let best = -1, distance = Infinity;
+ for (let i = 0; i < indices.length; i += 3) {
+  const a = indices[i], b = indices[i + 1], c = indices[i + 2];
+  if (zones && !(zones.includes(regions[a]) && zones.includes(regions[b]) && zones.includes(regions[c]))) continue;
+  const offset = i * 2;
+  const dx = Math.max(bounds[offset] - point.x, 0, point.x - bounds[offset + 3]);
+  const dy = Math.max(bounds[offset + 1] - point.y, 0, point.y - bounds[offset + 4]);
+  const dz = Math.max(bounds[offset + 2] - point.z, 0, point.z - bounds[offset + 5]);
+  if (dx * dx + dy * dy + dz * dz > distance) continue;
+  triangle.a.fromArray(positions, a * 3);
+  triangle.b.fromArray(positions, b * 3);
+  triangle.c.fromArray(positions, c * 3);
+  triangle.closestPointToPoint(point, q);
+  const squared = q.distanceToSquared(point);
+  if (squared < distance) {
+   distance = squared;
+   best = i / 3;
+   hit.copy(q);
+   triangle.getBarycoord(q, bary);
+  }
+ }
  if(best<0)throw new Error('No body surface in the declared semantic region');
  bary.set(Math.max(0,bary.x),Math.max(0,bary.y),Math.max(0,bary.z));bary.divideScalar(bary.x+bary.y+bary.z);
  return {triangle:best,barycentric:bary.toArray(),offset:point.clone().sub(hit).toArray()};
@@ -109,8 +145,27 @@ export class MeshyBodyFitAdapter implements BodyFitAdapter {
   return {...this.source,positions};
  }
  refit(){
-  this.root.updateMatrixWorld(true);this.nativeSkeleton.update();const posed=this.surface('posed');
-  for(const [name,socket] of this.sockets){const p=anchorPoint(posed,this.anchors.get(name)!);this.mesh.localToWorld(p);socket.parent!.worldToLocal(p);socket.position.copy(p);socket.quaternion.copy(socket.parent!.getWorldQuaternion(new Quaternion()).invert().multiply(this.bodyRoot.getWorldQuaternion(new Quaternion())));socket.scale.setScalar(1);}
+  this.root.updateMatrixWorld(true);
+  this.nativeSkeleton.update();
+  const renderedGeometry = this.mesh.geometry;
+  const point = new Vector3(), corner = new Vector3(), parentRotation = new Quaternion();
+  const rootRotation = this.bodyRoot.getWorldQuaternion(new Quaternion());
+  try {
+   // Each socket only needs the three original vertices supporting its anchor.
+   this.mesh.geometry = this.sourceGeometry;
+   for (const [name, socket] of this.sockets) {
+    const anchor = this.anchors.get(name)!;
+    point.set(0, 0, 0);
+    for (let i = 0; i < 3; i++) {
+     const index = this.source.indices[anchor.triangle * 3 + i];
+     point.addScaledVector(this.mesh.getVertexPosition(index, corner), anchor.barycentric[i]);
+    }
+    socket.parent!.worldToLocal(this.mesh.localToWorld(point));
+    socket.position.copy(point);
+    socket.quaternion.copy(socket.parent!.getWorldQuaternion(parentRotation).invert().multiply(rootRotation));
+    socket.scale.setScalar(1);
+   }
+  } finally { this.mesh.geometry = renderedGeometry; }
   this.revision++;this.setDebug(this.debugOptions??{sockets:false,landmarks:false,cages:false,coverage:false,bounds:false});
  }
  socketFrame(name:SocketName){const socket=this.sockets.get(name);if(!socket)throw new Error('Unknown Meshy socket');this.root.updateMatrixWorld(true);const matrix=this.root.matrixWorld.clone().invert().multiply(socket.matrixWorld),p=new Vector3(),q=new Quaternion(),s=new Vector3();matrix.decompose(p,q,s);return {position:p.toArray(),quaternion:q.toArray(),scale:s.toArray()};}

@@ -37,7 +37,7 @@ export class AudioControls {
         const signal = this.events.signal;
         const restore = (event: Event) => {
             const target = event.target as Element | null;
-            if (target?.closest?.('#campaign-start, #campaign-recovery, #fjord-play'))
+            if (target?.closest?.('#fjord-play') && !this.root.contains(target))
                 void this.audio.restoreFromGesture();
         };
         document.addEventListener('pointerdown', restore, { capture: true, signal });

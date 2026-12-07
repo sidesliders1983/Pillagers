@@ -1,5 +1,5 @@
 import type { NativeEncounterPoseRequest } from '../characters/NativeEncounterPose';
-import { meshyHumanFactory, meshyAnimationClips, type MeshyHuman } from '../characters/MeshyHuman';
+import { fjordHumanFactory, meshyAnimationClips, type MeshyHuman } from '../characters/MeshyHuman';
 import type { CulturalMotion, CulturalMotionRequest } from '../characters/CulturalMotion';
 import type { CulturalAnimationName } from '../characters/HumanCulturalAnimations';
 import { universalHumanProfile } from '../characters/UniversalHumanProfile';
@@ -13,6 +13,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { AssetManager } from '../core/AssetManager';
+import { sizeModelTextures } from '../core/ModelTextureSize';
+import type { PresentationQuality } from '../config/PresentationQuality';
 import { longshipModel, terrainAssetPath } from '../config/TerrainAssets';
 import { placeSettlement } from '../world/PlaceSettlement';
 import type { FjordEntity } from './FjordProjection';
@@ -24,10 +26,7 @@ import { characterSync, type CharacterPreparationObserver } from '../characters/
 /** Reuse verified Fjordside DNA bodies and source livestock clips, with independent instance ownership. */
 export class FjordModels {
     readonly diagnostics: string[] = [];
-    private humans = meshyHumanFactory;
-    private wardrobe = new FjordWardrobe(this.humans, message => {
-        if (!this.diagnostics.includes(message)) this.diagnostics.push(message);
-    });
+    private wardrobe: FjordWardrobe;
     private actors = new Map<Object3D, { human?: MeshyHuman; mixer?: AnimationMixer;
         clips?: import('three').AnimationClip[]; action?: import('three').AnimationAction;
         fingerprint?: string; paceSignature?: string; resumeGrazeTime?: number; embarked?: boolean;
@@ -272,10 +271,13 @@ export class FjordModels {
     private loaded = new Set<Object3D>();
     private instanceResources = new Set<Object3D>();
     private motionSources = new WeakMap<Object3D, { clips: import('three').AnimationClip[]; pace: number }>();
-    private draco = new DRACOLoader().setDecoderPath(import.meta.env.BASE_URL + 'draco/');
-    private loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setDRACOLoader(this.draco);
     constructor(private assets: AssetManager, private preparation?: CharacterPreparationObserver,
-        private decorateMaterials?: (root: Object3D) => void) { }
+        private decorateMaterials?: (root: Object3D) => void,
+        private humans = fjordHumanFactory('standard'), private quality: PresentationQuality = 'standard') {
+        this.wardrobe = new FjordWardrobe(humans, message => {
+            if (!this.diagnostics.includes(message)) this.diagnostics.push(message);
+        });
+    }
     async create(entity: FjordEntity): Promise<Object3D> {
         if (entity.kind === 'persona' && entity.dna) {
             try {
@@ -392,9 +394,16 @@ export class FjordModels {
             }
             else
                 url = terrainAssetPath(longshipModel);
-            const gltf = await this.loader.loadAsync(import.meta.env.BASE_URL + url);
+            // Templates outlive decoding. Release each decoder's worker and WASM heap
+            // as soon as its model is ready, including on an unsuccessful load.
+            const draco = new DRACOLoader().setDecoderPath(import.meta.env.BASE_URL + 'draco/');
+            const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setDRACOLoader(draco);
+            const gltf = await loader.loadAsync(import.meta.env.BASE_URL + url).finally(() => draco.dispose());
             const source = gltf.scene;
-            if (entity.kind === 'cattle') prepareFaunaLighting(source);
+            if (entity.kind === 'cattle') {
+                if (this.quality === 'low') await sizeModelTextures(source, 512);
+                prepareFaunaLighting(source);
+            }
             source.updateMatrixWorld(true);
             const bounds = new Box3().setFromObject(source), size = bounds.getSize(new Vector3());
             if (!Number.isFinite(size.y) || size.y <= 0)
@@ -453,6 +462,5 @@ export class FjordModels {
         this.templates.clear();
         this.loaded.clear();
         this.instanceResources.clear();
-        this.draco.dispose();
     }
 }

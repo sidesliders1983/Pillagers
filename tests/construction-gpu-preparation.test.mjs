@@ -140,6 +140,17 @@ test('loading batches every housing material state while retaining all owners an
     } finally { preparation.dispose(); f.release(); }
 });
 
+test('campaign warmup uses only loaded house models and prepares the first construction forms', async () => {
+    const f = fixture(), preparation = new ConstructionGpuPreparation();
+    try {
+        const housingAssets = ['hut', 'farmHut', 'homestead'];
+        await preparation.prepare({ ...f.options, housingAssets });
+        assert.deepEqual([...f.prepared.keys()], housingAssets);
+        for (const asset of housingAssets) assert.deepEqual(f.prepared.get(asset), new Set(states));
+        assert.equal(f.calls.created, 9);
+    } finally { preparation.dispose(); f.release(); }
+});
+
 test('opaque reveal programs finish before the same target materials change to fading reveal', async () => {
     const f = fixture(), preparation = new ConstructionGpuPreparation();
     let release, entered;

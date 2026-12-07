@@ -9,7 +9,7 @@ import { seasonBlend } from '../config/timeVisualization';
 import { presentationProfiles } from '../config/PresentationQuality';
 import {
     dressingAssetKeys, planSettlementDressing, visibleDressing,
-    type DressingAsset, type DressingInput, type DressingPlacement, type DressingSources
+    type DressingAsset, type DressingInput, type DressingPlacement, type DressingBounds
 } from './SettlementDressing';
 
 interface DressingBatch {
@@ -25,7 +25,7 @@ interface DressingBatch {
  * to AssetManager. It is a sibling of world/actors, so plot clearing and picking cannot eat it. */
 export class SettlementDressingLayer {
     readonly root = new Group();
-    private sources: DressingSources = {};
+    private sources: Record<string, DressingBounds> = {};
     private templates = new Map<DressingAsset, Object3D>();
     private batches = new Map<DressingAsset, DressingBatch>();
     private signature = '';
@@ -45,20 +45,19 @@ export class SettlementDressingLayer {
         private decorateMaterials?: (root: Object3D) => void) {
         this.quality = quality;
         this.root.name = 'Settlement dressing';
-        const sources: Record<string, import('./SettlementDressing').DressingBounds> = {};
-        for (const key of [...dressingAssetKeys, 'tent', 'hut', 'homestead', 'longhouse',
-            'greatHall', 'farmHut', 'farmHomestead', 'smithHut', 'smithHomestead'] as AssetKey[]) {
-            if (!assets.has(key)) continue;
-            const model = assets.get(key);
-            if (model.userData.placeholder) continue;
-            model.updateMatrixWorld(true);
-            const bounds = new Box3().setFromObject(model, true);
-            if (bounds.isEmpty()) continue;
-            sources[key] = { minX: bounds.min.x, maxX: bounds.max.x,
-                minZ: bounds.min.z, maxZ: bounds.max.z, height: bounds.max.y - bounds.min.y };
-            if (dressingAssetKeys.includes(key as DressingAsset)) this.templates.set(key as DressingAsset, model);
-        }
-        this.sources = sources;
+        for (const key of dressingAssetKeys) this.measureSource(key);
+    }
+
+    private measureSource(key: AssetKey) {
+        if (this.sources[key] || !this.assets.has(key)) return;
+        const model = this.assets.get(key);
+        if (model.userData.placeholder) return;
+        model.updateMatrixWorld(true);
+        const bounds = new Box3().setFromObject(model, true);
+        if (bounds.isEmpty()) return;
+        this.sources[key] = { minX: bounds.min.x, maxX: bounds.max.x,
+            minZ: bounds.min.z, maxZ: bounds.max.z, height: bounds.max.y - bounds.min.y };
+        if (dressingAssetKeys.includes(key as DressingAsset)) this.templates.set(key as DressingAsset, model);
     }
 
     sync(input: DressingInput, discovery?: DiscoveryView) {
@@ -67,6 +66,7 @@ export class SettlementDressingLayer {
         const knowledge = discovery ? discovery.explored + ':' + discovery.visible : '';
         if (signature === this.signature && knowledge === this.knowledge) return false;
         if (signature !== this.signature) {
+            for (const home of input.homes) this.measureSource(home.asset as AssetKey);
             this.plan = planSettlementDressing(this.world, input, this.sources);
             this.planBuilds++;
             this.signature = signature;

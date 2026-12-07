@@ -1,3 +1,4 @@
+import { bindTerrainDrawRange } from './TerrainDrawRange';
 import { heightfieldNormalSteps } from './TerrainShading';
 import { registerTerrainNavigation, refreshTerrainNavigationIndex, releaseTerrainNavigation } from './TerrainNavigation';
 import { blendedMaterialIds, groundBlendMaskSteps, groundLayerIndexSteps } from './GroundBlending';
@@ -5,12 +6,12 @@ import { createSpatialOverlay } from './SpatialOverlay';
 import { environmentColours } from './EnvironmentOverlay';
 import { macroRegions } from '../world-generation/MacroIsland';
 import {
-    BufferGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial, Color,
+    BufferAttribute, BufferGeometry, Mesh, MeshStandardMaterial, Color,
     Texture, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, ClampToEdgeWrapping,
 } from 'three';
 import { regionalGroundConfig } from '../config/RegionalGroundConfig';
 import type { WorldBlueprint } from '../world-generation/WorldBlueprint';
-import { createBlueprintSurface, terrainTriangles } from '../world-generation/TerrainQueries';
+import { createBlueprintSurface, terrainIndices } from '../world-generation/TerrainQueries';
 export { createBlueprintSurface } from '../world-generation/TerrainQueries';
 export type { TerrainSurface } from '../world-generation/TerrainQueries';
 
@@ -63,54 +64,89 @@ export async function createBlueprintTerrainAsync(world: WorldBlueprint,
 function* terrainBuildSteps(world: WorldBlueprint,
     sources?: ReadonlyMap<string, MeshStandardMaterial>, overlay = 'none', wear?: readonly number[], blending: 'baseline' | 'zoned' = 'baseline', snow = false): Generator<void, Mesh> {
     const blended = blending === 'zoned' && !!world.environment && !!sources && overlay === 'none';
-    const positions: number[] = [];
-    const sourceUvs: number[] = [];
-    const maskUvs: number[] = [];
-    const colors: number[] = [];
     const { terrain } = world;
-    const triangles = terrainTriangles(terrain);
+    const triangles = terrainIndices(terrain);
     const smoothed = yield* heightfieldNormalSteps(world, triangles);
+    const seaCorners = world.config.preset === 'island' ? 24 : 0;
+    const cornerCount = triangles.length + seaCorners;
+    // Smooth faces have identical attributes at a shared corner. Bedrock mixes in the
+    // individual face normal, so its corners (and the hard sea join) remain separate.
+    let vertexCount = cornerCount;
+    let cornerVertices: Uint32Array | undefined;
+    if (blended && world.config.preset === 'island') {
+        cornerVertices = new Uint32Array(cornerCount);
+        const shared = new Int32Array(terrain.heights.length).fill(-1);
+        let corner = 0;
+        vertexCount = 0;
+        for (const index of triangles) {
+            if (corner % 24576 === 0) yield;
+            let vertex = shared[index];
+            if (vertex < 0) {
+                vertex = vertexCount++;
+                if (smoothed.rock[index] === 0) shared[index] = vertex;
+            }
+            cornerVertices[corner++] = vertex;
+        }
+        while (corner < cornerCount) cornerVertices[corner++] = vertexCount++;
+    }
+    // Write directly to upload buffers; avoid four growable arrays and a full copy at upload.
+    const positions = new Float32Array(vertexCount * 3);
+    const sourceUvs = new Float32Array(vertexCount * 2);
+    const maskUvs = new Float32Array(vertexCount * 2);
+    const colors = new Float32Array(vertexCount * 3);
+    let vertex = 0;
+    function append(x: number, y: number, z: number, u: number, v: number, colour: Color) {
+        const xyz = vertex * 3, uv = vertex * 2;
+        positions[xyz] = x;
+        positions[xyz + 1] = y;
+        positions[xyz + 2] = z;
+        colors[xyz] = colour.r;
+        colors[xyz + 1] = colour.g;
+        colors[xyz + 2] = colour.b;
+        sourceUvs[uv] = x / repeat;
+        sourceUvs[uv + 1] = -z / repeat;
+        maskUvs[uv] = u;
+        maskUvs[uv + 1] = v;
+        vertex++;
+    }
     const macroPalette = { sea: '#244a68', shore: '#dac393', lowland: '#7fba66',
         valley: '#438b69', upland: '#8b8971', highland: '#e0dcd3' };
     const environmentColors = environmentColours(world, overlay);
     const diagnosticColors = overlay === 'macro' ? macroRegions(world).map(region => macroPalette[region]) : [];
     // Independent source repeats are applied through native texture transforms.
     const repeat = regionalGroundConfig.sources.Ground037.repeatMeters;
-    let vertices = 0;
-    for (const triangle of triangles) {
-        if (vertices % 6144 === 0) yield;
-        vertices += 3;
-        for (const index of triangle) {
-            const column = index % terrain.columns;
-            const row = Math.floor(index / terrain.columns);
-            const x = terrain.bounds.minX + column * terrain.spacing;
-            const z = terrain.bounds.minZ + row * terrain.spacing;
-            positions.push(x, terrain.heights[index], z);
-            sourceUvs.push(x / repeat, -z / repeat);
-            maskUvs.push((column + .5) / terrain.columns, (row + .5) / terrain.rows);
-            const colour = new Color();
-            if (environmentColors) {
-                colour.copy(environmentColors[index]);
-            } else if (overlay === 'form') {
-                colour.set('#c9c1ad');
-            } else if (overlay === 'macro') {
-                colour.set(diagnosticColors[index]);
-            } else if (overlay === 'elevation') {
-                const elevation = terrain.heights[index] - world.waterLevel;
-                colour.set(elevation <= 0 ? '#244a68' : '#49765d');
-                if (elevation > 0) colour.lerp(new Color('#f5e4c9'), Math.min(1, elevation / 35));
-            } else if (overlay === 'biomes') {
-                colour.set(biomePalette[world.biomes.cells[index]]);
-            } else if (overlay === 'walkability') {
-                const nav = world.navigation;
-                const cell = Math.round(z - nav.bounds.minZ) * nav.columns +
-                    Math.round(x - nav.bounds.minX);
-                colour.set(nav.cells[cell] ? '#4d9c67' : '#a94d43');
-            } else {
-                colour.setScalar(world.biomes.cells[index] === 'water' ? .72 : 1);
-            }
-            colors.push(colour.r, colour.g, colour.b);
+    const colour = new Color(), elevationTint = new Color('#f5e4c9');
+    let corner = 0;
+    for (const index of triangles) {
+        if (corner % 6144 === 0) yield;
+        const currentCorner = corner++;
+        if (cornerVertices && cornerVertices[currentCorner] < vertex) continue;
+        const column = index % terrain.columns;
+        const row = Math.floor(index / terrain.columns);
+        const x = terrain.bounds.minX + column * terrain.spacing;
+        const z = terrain.bounds.minZ + row * terrain.spacing;
+        if (environmentColors) {
+            colour.copy(environmentColors[index]);
+        } else if (overlay === 'form') {
+            colour.set('#c9c1ad');
+        } else if (overlay === 'macro') {
+            colour.set(diagnosticColors[index]);
+        } else if (overlay === 'elevation') {
+            const elevation = terrain.heights[index] - world.waterLevel;
+            colour.set(elevation <= 0 ? '#244a68' : '#49765d');
+            if (elevation > 0) colour.lerp(elevationTint, Math.min(1, elevation / 35));
+        } else if (overlay === 'biomes') {
+            colour.set(biomePalette[world.biomes.cells[index]]);
+        } else if (overlay === 'walkability') {
+            const nav = world.navigation;
+            const cell = Math.round(z - nav.bounds.minZ) * nav.columns +
+                Math.round(x - nav.bounds.minX);
+            colour.set(nav.cells[cell] ? '#4d9c67' : '#a94d43');
+        } else {
+            colour.setScalar(world.biomes.cells[index] === 'water' ? .72 : 1);
         }
+        append(x, terrain.heights[index], z, (column + .5) / terrain.columns,
+            (row + .5) / terrain.rows, colour);
     }
     if (world.config.preset === 'island') {
         // The canonical query already defines flat deep sea outside the heightfield. Render that
@@ -126,24 +162,29 @@ function* terrainBuildSteps(world: WorldBlueprint,
             const corners = [outer[side],outer[next],inner[next],inner[side]];
             for (const i of [0,1,2,0,2,3]) {
                 const [x,z] = corners[i];
-                positions.push(x,surface.surfaceHeightAt(x,z),z);
-                sourceUvs.push(x/repeat,-z/repeat);
-                maskUvs.push((x-minX)/world.config.width,(z-minZ)/world.config.depth);
-                colors.push(colour.r,colour.g,colour.b);
+                append(x, surface.surfaceHeightAt(x, z), z,
+                    (x - minX) / world.config.width, (z - minZ) / world.config.depth, colour);
             }
         }
     }
     const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('uv', new Float32BufferAttribute(sourceUvs, 2));
-    geometry.setAttribute('uv1', new Float32BufferAttribute(maskUvs, 2));
-    geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+    geometry.setAttribute('position', new BufferAttribute(positions, 3));
+    geometry.setAttribute('uv', new BufferAttribute(sourceUvs, 2));
+    geometry.setAttribute('uv1', new BufferAttribute(maskUvs, 2));
+    geometry.setAttribute('color', new BufferAttribute(colors, 3));
     yield;
+    if (cornerVertices) {
+        geometry.userData.terrainCornerVertices = cornerVertices;
+        geometry.setIndex(new BufferAttribute(cornerVertices, 1));
+    }
     geometry.computeVertexNormals();
+    // The visibility index can be rebuilt in-place when wear changes. Keep the physical
+    // corner map independent, including when a single visible layer fits this buffer.
+    if (cornerVertices) geometry.setIndex(null);
     {
         let started = performance.now();
         const normal = geometry.getAttribute('normal');
-        const count = (terrain.columns - 1) * (terrain.rows - 1) * 6;
+        const count = vertexCount - seaCorners;
         for (let vertex = 0; vertex < count; vertex++) {
             if (vertex > 0 && vertex % 8192 === 0) {
                 const elapsed = performance.now() - started;
@@ -174,11 +215,13 @@ function* terrainBuildSteps(world: WorldBlueprint,
         for (let vertex = 0; vertex < positions.length / 3; vertex++) {
             if (vertex % 8192 === 0) yield;
             const x = positions[vertex * 3], y = positions[vertex * 3 + 1], z = positions[vertex * 3 + 2];
-            sideX.set([z / repeat, y / repeat], vertex * 2);
-            sideZ.set([x / repeat, y / repeat], vertex * 2);
+            const uv = vertex * 2;
+            sideX[uv] = z / repeat;
+            sideZ[uv] = x / repeat;
+            sideX[uv + 1] = sideZ[uv + 1] = y / repeat;
         }
-        geometry.setAttribute('uv2', new Float32BufferAttribute(sideX, 2));
-        geometry.setAttribute('uv3', new Float32BufferAttribute(sideZ, 2));
+        geometry.setAttribute('uv2', new BufferAttribute(sideX, 2));
+        geometry.setAttribute('uv3', new BufferAttribute(sideZ, 2));
     }
     const textureClones: Texture[] = [];
     const spatial = createSpatialOverlay(world, overlay);
@@ -277,6 +320,7 @@ function* terrainBuildSteps(world: WorldBlueprint,
     shadowBounds.min.z = terrain.bounds.minZ;
     shadowBounds.max.z = terrain.bounds.maxZ;
     mesh.userData.shadowCasterBounds = shadowBounds;
+    if (cornerVertices) bindTerrainDrawRange(mesh, terrain);
     return mesh;
 }
 

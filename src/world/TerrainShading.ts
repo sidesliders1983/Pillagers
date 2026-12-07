@@ -1,8 +1,8 @@
-import { sampleEnvironment } from '../world-generation/EnvironmentZoning';
+import { sampleEnvironment, type EnvironmentSample } from '../world-generation/EnvironmentZoning';
 import type { WorldBlueprint } from '../world-generation/WorldBlueprint';
 
 /** Area-weight the canonical adjacent faces once. Duplicate render vertices reuse these corners. */
-export function* heightfieldNormalSteps(world: WorldBlueprint, triangles: readonly number[][]):
+export function* heightfieldNormalSteps(world: WorldBlueprint, triangles: Uint32Array):
     Generator<void, { corners: Float64Array; rock: Float32Array; cpuMs: number; maxBatchMs: number; scratchBytes: number }> {
     const { terrain } = world;
     const corners = new Float64Array(terrain.heights.length * 3);
@@ -14,20 +14,21 @@ export function* heightfieldNormalSteps(world: WorldBlueprint, triangles: readon
         cpuMs += elapsed;
         maxBatchMs = Math.max(maxBatchMs, elapsed);
     };
-    for (let face = 0; face < triangles.length; face++) {
-        if (face > 0 && face % 2048 === 0) {
+    for (let face = 0; face < triangles.length; face += 3) {
+        if (face > 0 && face % 6144 === 0) {
             recordBatch();
             yield;
             started = performance.now();
         }
-        const [a, b, c] = triangles[face];
+        const a = triangles[face], b = triangles[face + 1], c = triangles[face + 2];
         const ax = a % columns, az = Math.floor(a / columns);
         const bx = (b % columns - ax) * spacing, by = heights[b] - heights[a];
         const bz = (Math.floor(b / columns) - az) * spacing;
         const cx = (c % columns - ax) * spacing, cy = heights[c] - heights[a];
         const cz = (Math.floor(c / columns) - az) * spacing;
         const nx = by * cz - bz * cy, ny = bz * cx - bx * cz, nz = bx * cy - by * cx;
-        for (const index of triangles[face]) {
+        for (let corner = face; corner < face + 3; corner++) {
+            const index = triangles[corner];
             corners[index * 3] += nx;
             corners[index * 3 + 1] += ny;
             corners[index * 3 + 2] += nz;
@@ -36,6 +37,7 @@ export function* heightfieldNormalSteps(world: WorldBlueprint, triangles: readon
     recordBatch();
     yield;
     started = performance.now();
+    let zone: EnvironmentSample | null = null;
     for (let index = 0; index < heights.length; index++) {
         if (index > 0 && index % 4096 === 0) {
             recordBatch();
@@ -45,7 +47,7 @@ export function* heightfieldNormalSteps(world: WorldBlueprint, triangles: readon
         const x = terrain.bounds.minX + index % columns * spacing;
         const z = terrain.bounds.minZ + Math.floor(index / columns) * spacing;
         // Reuse the saved continuous exposure, rather than classifying terrain again by slope.
-        const zone = sampleEnvironment(world, x, z);
+        zone = sampleEnvironment(world, x, z, zone ?? undefined);
         rock[index] = zone?.primary === 'bedrock' ? zone.rockExposure : 0;
         const offset = index * 3;
         const length = Math.hypot(corners[offset], corners[offset + 1], corners[offset + 2]) || 1;

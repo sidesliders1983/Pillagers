@@ -8,8 +8,10 @@ import {GLTF, GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {assetDigest} from './AssetDigest';
-import {verifiedCharacterBytes} from './PreparedCharacterBytes';
-import {MeshyModuleRuntime,NativeModuleSource,nativeModuleEligible} from './MeshyModuleRuntime';
+import {parseCharacterBinding, verifiedCharacterBytes} from './PreparedCharacterBytes';
+import {packagedImagesFor, parseWithPackagedImages} from './PackagedCharacterTextures';
+import {sizeModelTextures} from '../core/ModelTextureSize';
+import {MeshyModuleRuntime,NativeModuleSource,nativeModuleEligible,freezeWorldBinding,isImmutableWorldBinding} from './MeshyModuleRuntime';
 import {ModuleBindingV2, NativeBodyIdentity, NativeBodySource} from './BodyFitAdapter';
 import {meshyRigSignature} from './MeshyNativeRig';
 import {resolveCharacterPresentation,parseCharacterPresentation,CharacterPresentation} from './CharacterPresentation';
@@ -29,6 +31,7 @@ import { characterSync, characterAsync, type CharacterPreparationObserver } from
 // Comparing complete JSON detects in-place edits without retaining its large cages in every human key.
 const bindingDependencies = new WeakMap<ModuleBindingV2, { json: string; revision: number }>();
 function bindingDependencyRevision(binding: ModuleBindingV2) {
+ if (isImmutableWorldBinding(binding)) return 0;
  const json = JSON.stringify(binding), previous = bindingDependencies.get(binding);
  if (previous?.json === json) return previous.revision;
  const revision = (previous?.revision ?? 0) + 1;
@@ -69,7 +72,7 @@ export function validateMeshyBodySource(source: NativeBodySource): NativeBodySou
   provenance: Object.freeze({...source.provenance}),
  });
 }
-export interface MeshyHumanFactoryOptions {bodySource?: NativeBodySource;}
+export interface MeshyHumanFactoryOptions {bodySource?: NativeBodySource; maxTextureSize?: number; immutableBindings?: boolean; bakeWorldFace?: boolean;}
 
 const loadBindingBytes = async (url: string) => {
  const response = await fetch(url);
@@ -77,22 +80,33 @@ const loadBindingBytes = async (url: string) => {
  return response.arrayBuffer();
 };
 
+type RuntimeCharacterSource = Pick<GLTF, 'scene' | 'animations'>;
+
 /** Cached source geometry and clips; each resident owns bones, materials and mixer. */
 export class MeshyHumanFactory {
- private sources = new Map<number, Promise<GLTF>>();
- private facialSources = new Map<number, GLTF>();
- private extraAnimations?: Promise<GLTF>;
+ private sources = new Map<number, Promise<RuntimeCharacterSource>>();
+ private facialSources = new Map<number, RuntimeCharacterSource>();
+ private extraAnimations?: Promise<AnimationClip[]>;
  private modules = new Map<string, Promise<NativeModuleSource>>();
+ private moduleQueue: Promise<void> = Promise.resolve();
+ private moduleScenes = new Map<string, Promise<RuntimeCharacterSource>>();
  private loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
  private readonly bodySource?: NativeBodySource;
+ private readonly maxTextureSize?: number;
+ private readonly immutableBindings: boolean;
+ private readonly bakeWorldFace: boolean;
+ private readonly load: (url: string, observe?: CharacterPreparationObserver) => Promise<RuntimeCharacterSource>;
  private provenanceVerified?: Promise<void>;
 
  constructor(
-  private load: (url: string, observe?: CharacterPreparationObserver) => Promise<GLTF> =
-   (url, observe) => this.loadVerified(url, observe),
+  load?: (url: string, observe?: CharacterPreparationObserver) => Promise<RuntimeCharacterSource>,
   private loadBinding: (url: string) => Promise<ArrayBuffer> = loadBindingBytes,
   options: MeshyHumanFactoryOptions = {},
  ) {
+  this.load = load ?? ((url, observe) => this.loadVerified(url, observe));
+  this.maxTextureSize = options.maxTextureSize;
+  this.bakeWorldFace = options.bakeWorldFace ?? false;
+  this.immutableBindings = options.immutableBindings === true && !load && !options.bodySource && loadBinding === loadBindingBytes;
   this.bodySource = options.bodySource && validateMeshyBodySource(options.bodySource);
  }
 
@@ -123,39 +137,45 @@ export class MeshyHumanFactory {
   return this.provenanceVerified;
  }
 
- private async loadVerified(url: string, observe?: CharacterPreparationObserver): Promise<GLTF> {
+ private async loadVerified(url: string, observe?: CharacterPreparationObserver): Promise<RuntimeCharacterSource> {
   const path = url.split('?')[0];
   const expected = path === humanExtraAnimations.path ? humanExtraAnimations.sha256 :
    this.bodySource?.lods.find(asset => asset.path === path)?.sha256 ??
    meshyHumanAssetIdentity.find(asset => asset.path === path)?.sha256 ?? assetMeasurement(path).sha256;
   const bytes = await verifiedCharacterBytes(url, expected, observe);
-  const source = await characterAsync(observe, 'source-decode', () => this.loader.parseAsync(bytes, ''), path);
+  // The GLTF parser caches decoded dependencies and the GLB source buffers. Residents
+  // need the scene and clips only once parsing has completed.
+  const variant = packagedImagesFor(expected, this.maxTextureSize);
+  const {scene, animations} = await characterAsync(observe, 'source-decode', () =>
+   variant ? parseWithPackagedImages(bytes, variant, observe) : this.loader.parseAsync(bytes, ''), path);
+  if (this.maxTextureSize)
+   await characterAsync(observe, 'source-texture-sizing', () => sizeModelTextures(scene, this.maxTextureSize!), path);
   if (meshyHumanAssetIdentity.some(asset => asset.path === path)) {
    try {
     this.extraAnimations ??= this.loadVerified(humanExtraAnimations.path +
-     '?v=' + humanExtraAnimations.sha256.slice(0, 12), observe).catch(error => {
+     '?v=' + humanExtraAnimations.sha256.slice(0, 12), observe).then(source => source.animations).catch(error => {
       this.extraAnimations = undefined;
       throw error;
      });
     const extra = await this.extraAnimations;
-    for (const clip of extra.animations) {
+    for (const clip of extra) {
      for (const track of clip.tracks) {
       const name = track.name.slice(0, track.name.lastIndexOf('.'));
-      if (!source.scene.getObjectByName(name))
+      if (!scene.getObjectByName(name))
        throw new Error('Additional animation target absent from native body: ' + name);
      }
     }
-    source.animations.push(...extra.animations.map(clip => clip.clone()));
+    animations.push(...extra);
    } catch (error) {
     // A missing extension must not discard the verified native body or its original clips.
-    source.scene.userData.animationExtensionError = String(error);
+    scene.userData.animationExtensionError = String(error);
    }
   }
-  return source;
+  return {scene, animations};
  }
  async create(input: CharacterDNA, lod = 0, profile?: HumanProfile,
   presentation: unknown = {hair: 'none', beard: 'none', outfit: 'none', equipment: 'none'},
-  face?: FacialShapeV1, observe?: CharacterPreparationObserver) {
+  face?: FacialShapeV1, observe?: CharacterPreparationObserver, bakeFace = false) {
   if (![0, 1, 2].includes(lod)) throw new Error('Invalid Meshy human LOD');
   const dna = parseCharacterDNA(input);
   const selectedFace = face ? parseFacialShape(face) : undefined;
@@ -165,7 +185,7 @@ export class MeshyHumanFactory {
   let source = this.sources.get(lod);
   if (!source) {
    const path = identity.path ?? meshyHumanAssetIdentity[lod].path;
-   source = this.load(path + '?v=' + identity.sha256.slice(0, 12), observe).catch(error => {
+   source = this.load(path + '?v=' + identity.sha256.slice(0, 12), observe).then(({scene, animations}) => ({scene, animations})).catch(error => {
     this.sources.delete(lod);
     throw error;
    });
@@ -178,7 +198,7 @@ export class MeshyHumanFactory {
    this.facialSources.set(lod, selectedSource);
   }
   const model = characterSync(observe, 'body-face-construction', () => new MeshyHuman(selectedSource, dna, lod,
-   {...(profile ?? selected.profile), appearance: selected.profile.appearance}, identity, selectedFace, observe));
+   {...(profile ?? selected.profile), appearance: selected.profile.appearance}, identity, selectedFace, observe, bakeFace));
   try {
    await this.equip(model, selected.presentation, observe);
    return model;
@@ -198,41 +218,66 @@ export class MeshyHumanFactory {
   const selected = resolveCharacterPresentation(model.dna, value, model.fit.body);
   const ids = [selected.hairId, selected.beardId, selected.headwearId, ...selected.garmentIds, ...selected.equipmentIds]
    .filter((id): id is string => !!id);
-  const sources = await characterAsync(observe, 'module-sources-wait', () => Promise.all(ids.map(id => {
-   let promise = this.modules.get(id);
-   if (!promise) {
-    const asset = characterAsset(id);
-    const binding = asset.metadata?.nativeBinding;
-    if (!binding) throw new Error('This module has no native Meshy binding');
-    promise = Promise.all([
-     this.load(characterAssetURL(id, model.lod), observe),
-     this.loadBinding === loadBindingBytes
-      ? verifiedCharacterBytes(binding.path, binding.sha256, observe, 'binding')
-      : characterAsync(observe, 'binding-fetch-read', () =>
-       this.loadBinding(binding.path + '?v=' + binding.sha256.slice(0, 12)), binding.path),
-    ]).then(async ([source, bytes]) => {
-     if (this.loadBinding !== loadBindingBytes &&
-      await characterAsync(observe, 'binding-digest', () => assetDigest(bytes), binding.path) !== binding.sha256) {
-      throw new Error('Stale native module binding bytes: ' + id);
-     }
-     return {asset, source, binding: characterSync(observe, 'binding-text-parse', () =>
-      JSON.parse(new TextDecoder().decode(bytes)) as ModuleBindingV2, binding.path)};
-    }).catch(error => {
-     this.modules.delete(id);
-     throw error;
-    });
-    this.modules.set(id, promise);
-   }
-   return promise;
-  })));
+  const sources = await characterAsync(observe, 'module-sources-wait', () =>
+   Promise.all(ids.map(id => this.moduleSource(id, model.lod, observe))));
   if (request !== model.equipRevision || model.isDisposed) return;
   characterSync(observe, 'clothing-hair-beard-fitting', () =>
    model.setNativeModules(sources, selected.presentation, selected.profile.appearance));
  }
 
+ private moduleSource(id: string, lod: number, observe?: CharacterPreparationObserver) {
+  const key = id + ':' + lod;
+  const cached = this.modules.get(key);
+  if (cached) return cached;
+  const load = () => this.readModule(id, lod, observe);
+  // One Low model/binding pair at a time across the whole factory. Waiting residents
+  // share this promise and do not allocate another set of decompression or glTF buffers.
+  const source = (this.maxTextureSize ? this.moduleQueue.then(load) : load()).catch(error => {
+   this.modules.delete(key);
+   throw error;
+  });
+  this.modules.set(key, source);
+  if (this.maxTextureSize) this.moduleQueue = source.then(() => {}, () => {});
+  return source;
+ }
+
+ private async readModule(id: string, lod: number, observe?: CharacterPreparationObserver): Promise<NativeModuleSource> {
+  const asset = characterAsset(id), binding = asset.metadata?.nativeBinding;
+  if (!binding) throw new Error('This module has no native Meshy binding');
+  const url = characterAssetURL(id, lod);
+  let scene = this.moduleScenes.get(url);
+  if (!scene) {
+   scene = this.load(url, observe).then(({scene, animations}) => ({scene, animations})).catch(error => {
+    this.moduleScenes.delete(url);
+    throw error;
+   });
+   this.moduleScenes.set(url, scene);
+  }
+  const bytes = this.loadBinding === loadBindingBytes
+   ? verifiedCharacterBytes(binding.path, binding.sha256, observe, 'binding')
+   : characterAsync(observe, 'binding-fetch-read', () =>
+    this.loadBinding(binding.path + '?v=' + binding.sha256.slice(0, 12)), binding.path);
+  // Parse immediately so that a completed large byte buffer is not retained while
+  // the other half of the same pair is still decoding its textures.
+  const parsed = bytes.then(async data => {
+   if (this.loadBinding !== loadBindingBytes &&
+    await characterAsync(observe, 'binding-digest', () => assetDigest(data), binding.path) !== binding.sha256)
+    throw new Error('Stale native module binding bytes: ' + id);
+   return characterSync(observe, 'binding-text-parse', () => {
+    const selected = parseCharacterBinding(data, binding.sha256, lod);
+    if (this.immutableBindings) freezeWorldBinding(selected);
+    return selected;
+   }, binding.path);
+  });
+  const [source, selected] = await Promise.allSettled([scene, parsed]);
+  if (source.status === 'rejected') throw source.reason;
+  if (selected.status === 'rejected') throw selected.reason;
+  return {asset, source: source.value, binding: selected.value};
+ }
+
  async createWorld(dna: CharacterDNA, profile?: HumanProfile, face?: FacialShapeV1, observe?: CharacterPreparationObserver) {
   if (this.bodySource) throw new Error('A review-only body cannot create a world resident');
-  return this.create(dna, worldResidentDetail.lod, profile, undefined, face, observe);
+  return this.create(dna, worldResidentDetail.lod, profile, undefined, face, observe, this.bakeWorldFace);
  }
 }
 export class MeshyHuman {
@@ -367,8 +412,8 @@ export class MeshyHuman {
  private encounterPoseKey?: string;
  private presentationClips = new Map<string, AnimationClip>();
  private action:AnimationAction|null=null;private materials:Material[]=[];private baseHeight:number;private disposed=false;
- constructor(source:GLTF,dna:CharacterDNA,readonly lod:number,profile?:HumanProfile,identity?:NativeBodyIdentity,face?:FacialShapeV1,
-  private preparationObserver?: CharacterPreparationObserver){
+ constructor(source:RuntimeCharacterSource,dna:CharacterDNA,readonly lod:number,profile?:HumanProfile,identity?:NativeBodyIdentity,face?:FacialShapeV1,
+  private preparationObserver?: CharacterPreparationObserver, bakeFace = false){
   this.body=clone(source.scene);this.root.add(this.body);this.clips=source.animations;
   this.body.updateMatrixWorld(true);
   const bounds=new Box3().setFromObject(this.body),centre=bounds.getCenter(new Vector3());
@@ -419,7 +464,7 @@ export class MeshyHuman {
   // Capture bind surfaces before height normalization and DNA proportions.
   const offset=this.body.position.clone();this.body.position.set(0,0,0);
   this.fit=new MeshyBodyFitAdapter(skin,this.root,this.body as Group,lod,identity);this.body.position.copy(offset);
-  this.modules=new MeshyModuleRuntime(this.fit, this.preparationObserver);this.fit.moduleSnapshot=()=>this.modules.snapshot();
+  this.modules=new MeshyModuleRuntime(this.fit, this.preparationObserver, bakeFace);this.fit.moduleSnapshot=()=>this.modules.snapshot();
   this.root.userData.bodySource={...this.fit.body,source:'meshy'};
   this.root.userData.capabilities={morphology:true,appearance:true,fitSizes:false,garmentSockets:true};
   if (face) {
@@ -437,7 +482,7 @@ export class MeshyHuman {
   delete this.root.userData.encounterPose;
   if (options.face) {
    const face = parseFacialShape(options.face);
-   if (!this.fit.mesh.geometry.morphAttributes.position?.length)
+   if (!this.fit.sourceGeometry.morphAttributes.position?.length)
     throw new Error('Facial identity requires a native facial body.');
    facialAxes.forEach((axis, index) => this.fit.mesh.morphTargetInfluences![index] = face.axes[axis]);
    this.fit.facialIdentity = face;
@@ -702,4 +747,11 @@ export class MeshyHuman {
 }
 export const meshyHumanFactory=new MeshyHumanFactory();
 
-
+/** Residents and archived portraits share one source cache for the lifetime of the scene. */
+export function fjordHumanFactory(quality: 'low' | 'standard') {
+ return new MeshyHumanFactory(undefined, undefined, {
+  maxTextureSize: quality === 'low' ? 512 : undefined,
+  immutableBindings: true,
+  bakeWorldFace: quality === 'low',
+ });
+}

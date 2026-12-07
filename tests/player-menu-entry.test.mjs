@@ -61,6 +61,54 @@ function visibleCopy() {
     return text.join(' ');
 }
 
+test('New game and Continue activate audio in the click unless this browser has saved Mute', async t => {
+    const { SharedSettlement } = loadDOMSource('../src/play/SharedSettlement.ts');
+    const saved = new SharedSettlement(32).persist();
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'AudioContext');
+    t.after(() => {
+        if (original) Object.defineProperty(globalThis, 'AudioContext', original);
+        else delete globalThis.AudioContext;
+    });
+    let contexts = 0, resumes = 0;
+    globalThis.AudioContext = class {
+        constructor() { contexts++; }
+        state = 'suspended';
+        currentTime = 0;
+        createGain() {
+            return { gain: { cancelScheduledValues() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} };
+        }
+        addEventListener() {}
+        async resume() { resumes++; this.state = 'running'; }
+        async suspend() { this.state = 'suspended'; }
+        async close() { this.state = 'closed'; }
+    };
+    for (const action of ['New game', 'Continue campaign']) {
+        for (const muted of [undefined, true, false]) {
+            contexts = resumes = 0;
+            await entry(async ({ dom, attempts }) => {
+                button('Settings').click();
+                const checkbox = document.querySelector('[data-mute]');
+                assert.equal(checkbox.checked, muted === true);
+                button('Back').click();
+                assert.equal(contexts, 0, 'Browsing the start menu keeps audio idle');
+                button(action).click();
+                assert.equal(contexts, muted ? 0 : 1, action);
+                assert.equal(resumes, muted ? 0 : 1, 'Resume is requested synchronously during activation');
+                if (action === 'New game') document.querySelector('[data-entry="new"]').click();
+                await settle();
+                assert.equal(attempts[0].audio.inspect().state, muted ? 'not-enabled' : 'running');
+                assert.equal(contexts, muted ? 0 : 1, 'The same audio owner enters the game');
+                const preferences = JSON.parse(dom.window.localStorage.getItem('fjordside.audio.v1'));
+                assert.equal(preferences.muted, muted === true);
+                if (muted !== undefined) assert.equal(preferences.master, .25);
+            }, action === 'Continue campaign' ? saved : null, dom => {
+                if (muted !== undefined) dom.window.localStorage.setItem('fjordside.audio.v1',
+                    JSON.stringify({ muted, master: .25 }));
+            });
+        }
+    }
+});
+
 test('returning players see their campaign date, can inspect seed details, and cancel a replacement safely', async () => {
     const { SharedSettlement } = loadDOMSource('../src/play/SharedSettlement.ts');
     const saved = new SharedSettlement(32).persist();
@@ -87,7 +135,7 @@ test('the public version stays below the brand and agrees with About and diagnos
     await entry(async ({ writes, attempts }) => {
         const label = document.querySelector('header [data-game-version]');
         assert.ok(label, 'The brand includes a selectable version line');
-        assert.match(label.textContent, /^v0\.1 alpha · local /);
+        assert.match(label.textContent, /^v0\.2 alpha · local /);
         const about = document.querySelector('.entry-about');
         about.open = true;
         assert.equal(about.querySelector('[data-build-label]').textContent, label.textContent);
@@ -95,7 +143,7 @@ test('the public version stays below the brand and agrees with About and diagnos
         const performance = new PlaytestPerformance();
         try {
             const report = JSON.parse(performance.exportJSON());
-            assert.equal(report.buildInfo.version, '0.1.0-alpha');
+            assert.equal(report.buildInfo.version, '0.2.0-alpha');
             assert.match(about.textContent, new RegExp(report.buildInfo.buildId));
             const { IslandLoadStatus } = loadDOMSource('../src/fjord-play/IslandLoadStatus.ts');
             assert.deepEqual(new IslandLoadStatus('new').snapshot().buildInfo, report.buildInfo);

@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import sharp from 'sharp';
 import ts from 'typescript';
+import {load} from './load-source.mjs';
 
 const directory = 'public/nature/ez-tree-pilot/';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -32,6 +33,9 @@ function loadPineRuntime() {
     const module = { exports: {} };
     new Function('require', 'module', 'exports', compiled)(name => {
         if (name.endsWith('/GLTFLoader.js')) return { GLTFLoader: Loader };
+        if (name === '../core/ModelTextureSize') return load('../src/core/ModelTextureSize.ts');
+        if (name === '../config/GamePackageTextures') return load('../src/config/GamePackageTextures.ts');
+        if (name === '../config/ModelTextureAssets') return load('../src/config/ModelTextureAssets.ts');
         if (name.startsWith('.')) return {};
         return nativeRequire(name);
     }, module, module.exports);
@@ -67,6 +71,42 @@ test('the real pine loader selects lossless transport and retains all three grou
     pines.dispose();
     assert.equal(geometryDisposals, 1);
     assert.equal(materialDisposals, 1);
+});
+
+test('low pine roles resize a shared source bitmap once before any tree borrows it', async () => {
+    const fixture = loadPineRuntime();
+    const {Texture} = fixture.nativeRequire('three');
+    class Bitmap {
+        constructor(width, height) { this.width = width; this.height = height; this.closes = 0; }
+        close() { this.closes++; }
+    }
+    const previous = {ImageBitmap: globalThis.ImageBitmap, createImageBitmap: globalThis.createImageBitmap};
+    const original = new Bitmap(1024, 1024);
+    fixture.material.map = new Texture(original);
+    fixture.material.normalMap = new Texture(original);
+    let resizes = 0;
+    globalThis.ImageBitmap = Bitmap;
+    globalThis.createImageBitmap = async (image, options) => {
+        assert.equal(image, original);
+        resizes++;
+        return new Bitmap(options.resizeWidth, options.resizeHeight);
+    };
+    try {
+        const pines = await fixture.loadPineModels({get: () => fixture.source.clone(true)}, 'low');
+        for (const id of ['kaykit-conifer-a', 'kaykit-conifer-b', 'kaykit-conifer-c']) {
+            const material = pines.resolve(id).children[0].children[0].material;
+            assert.equal(material.map.image, material.normalMap.image);
+            assert.equal(material.map.image.width, 512);
+            assert.equal(material.map.image.closes, 0);
+        }
+        assert.equal(original.closes, 1);
+        assert.equal(resizes, 1);
+        pines.dispose();
+        assert.equal(fixture.material.map.image.closes, 1);
+    } finally {
+        for (const [key, value] of Object.entries(previous))
+            if (value === undefined) delete globalThis[key]; else globalThis[key] = value;
+    }
 });
 
 test('published pine transport proves exact pixels, geometry and all original source/provenance files', async () => {

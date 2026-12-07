@@ -151,8 +151,43 @@ export function geographyIdentity(world: WorldBlueprint) {
     if (known)
         return known;
     let hash = 2166136261;
-    for (const char of JSON.stringify(world))
-        hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+    function append(text: string) {
+        for (let i = 0; i < text.length; i++) {
+            const code = text.charCodeAt(i);
+            hash = Math.imul(hash ^ code, 16777619);
+            // The original string iterator hashed the first UTF-16 unit of each code point.
+            if (code >= 0xd800 && code <= 0xdbff) {
+                const next = text.charCodeAt(i + 1);
+                if (next >= 0xdc00 && next <= 0xdfff) i++;
+            }
+        }
+    }
+    // Preserve the serialized save identity while bounding temporary terrain strings.
+    function appendValue(value: unknown) {
+        if (Array.isArray(value)) {
+            append('[');
+            for (let start = 0; start < value.length; start += 1024) {
+                if (start) append(',');
+                append(JSON.stringify(value.slice(start, start + 1024)).slice(1, -1));
+            }
+            append(']');
+        } else if (value && typeof value === 'object') {
+            append('{');
+            let first = true;
+            for (const [key, child] of Object.entries(value)) {
+                if (child === undefined) continue;
+                if (!first) append(',');
+                first = false;
+                append(JSON.stringify(key));
+                append(':');
+                appendValue(child);
+            }
+            append('}');
+        } else {
+            append(JSON.stringify(value));
+        }
+    }
+    appendValue(world);
     const identity = world.config.generatorVersion + ':' + world.config.seed + ':' + (hash >>> 0).toString(16);
     geographyIds.set(world, identity);
     return identity;

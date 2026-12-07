@@ -14,7 +14,7 @@ import type { SeasonAppearance } from '../world/SeasonAppearanceTransition';
 import { createFjordYardSurface } from './FjordYardSurface';
 import type { LivingWorldController, ExpeditionMotionTarget } from './LivingWorldController';
 import type { SelectionMarker } from '../play/SelectionPresentation';
-import { Box3, Camera, DoubleSide, Group, Mesh, MeshBasicMaterial, Object3D, Raycaster, RingGeometry, SkinnedMesh, Vector2, Vector3 } from 'three';
+import { Box3, Camera, DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, Object3D, Raycaster, RingGeometry, SkinnedMesh, Vector2, Vector3 } from 'three';
 import { FjordModels } from './FjordModels';
 import type { CulturalMotion } from '../characters/CulturalMotion';
 import type { CulturalPresentationFrame } from './CulturalPresentation';
@@ -35,6 +35,22 @@ interface YardFloor {
     y: number;
     z: number;
     height?: number;
+}
+
+/** Fit the actor's current shape in its own frame. Walking and turning then only
+ * transform eight box corners for labels, selection and deck placement. */
+function actorBounds(model: Object3D) {
+    const box = new Box3(), vertex = new Vector3(), relative = new Matrix4();
+    const inverse = model.matrixWorld.clone().invert();
+    model.traverse(part => {
+        if (!(part instanceof Mesh)) return;
+        const positions = part.geometry.getAttribute('position');
+        if (!positions) return;
+        relative.multiplyMatrices(inverse, part.matrixWorld);
+        for (let i = 0; i < positions.count; i++)
+            box.expandByPoint(part.getVertexPosition(i, vertex).applyMatrix4(relative));
+    });
+    return box;
 }
 
 /** A slow Core tick may skip an entire presentation update. Cover that bounded gap
@@ -443,11 +459,13 @@ export class FjordEntities {
             entry.model.userData.canonical = { kind: entity.kind, id: entity.id, ...entity.status };
             entry.model.updateMatrixWorld(true);
             characterSync(observe && (sample => observe({ ...sample, subject: entity.id })), 'reconciliation-bounds-registration', () => {
-                const boundsSignature = JSON.stringify([entity.asset, this.models.boundsShape(entry.model) ?? entity.dna, entity.transform!.scale, entity.transform!.rotation, entry.model.userData.clothingSet?.id]);
+                const actor = entity.kind === 'persona' || entity.kind === 'cattle';
+                const boundsSignature = JSON.stringify([entity.asset, this.models.boundsShape(entry.model) ?? entity.dna,
+                    p.scale, actor ? null : p.rotation, entry.model.userData.clothingSet?.id]);
                 if (entry.boundsSignature !== boundsSignature) {
-                    entry.localBounds = new Box3().setFromObject(entry.model, true).translate(entry.model.position.clone().negate());
-                    entry.modelBounds = entry.localBounds.clone().translate(entry.model.position)
-                        .applyMatrix4(entry.model.matrixWorld.clone().invert());
+                    if (actor) entry.modelBounds = actorBounds(entry.model);
+                    else entry.localBounds = new Box3().setFromObject(entry.model, true)
+                        .translate(entry.model.position.clone().negate());
                     entry.boundsSignature = boundsSignature;
                 }
             }, entity.asset);
@@ -479,9 +497,9 @@ export class FjordEntities {
     }
     bounds(key: string) {
         const entry = this.entries.get(key);
-        if (entry?.model.userData.canonical?.aboardShip) {
+        if (entry?.modelBounds) {
             entry.model.updateWorldMatrix(true, false);
-            return entry.modelBounds?.clone().applyMatrix4(entry.model.matrixWorld);
+            return entry.modelBounds.clone().applyMatrix4(entry.model.matrixWorld);
         }
         return entry?.localBounds?.clone().translate(entry.model.position);
     }

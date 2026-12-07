@@ -132,7 +132,7 @@ export async function createWorld(assets: AssetManager, selection: WorldSelectio
                 selection.initialGroundWeights?.() ?? (canonical ? blueprint.terrain.heights.map(() => 0) : undefined), island ? 'zoned' : 'baseline',
                 false));
             if (blueprint.config.conifers === 'ez-tree') {
-                try { pines = await prepare('pine-assets-fetch-decode', () => loadPineModels(assets)); }
+                try { pines = await prepare('pine-assets-fetch-decode', () => loadPineModels(assets, selection.quality)); }
                 catch (error) { if (!canonical) throw error;
                     assets.diagnostics.push('EZ-Tree unavailable; existing KayKit conifer fallback.'); }
             }

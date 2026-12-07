@@ -164,8 +164,9 @@ export function zoneEnvironment(world: Pick<WorldBlueprint, 'config' | 'terrain'
 }
 
 /** Query stored canonical fields without a renderer. Continuous fields use bilinear interpolation. */
+export type EnvironmentSample = Record<EnvironmentField, number> & { primary: GroundType; regionId: number };
 export function sampleEnvironment(world: Pick<WorldBlueprint, 'terrain' | 'waterLevel' | 'environment'>,
-    x: number, z: number) {
+    x: number, z: number, target?: EnvironmentSample) {
     const zones = world.environment;
     if (!zones) return null;
     if (!Number.isFinite(x) || !Number.isFinite(z)) throw new RangeError('Coordinates must be finite.');
@@ -175,16 +176,21 @@ export function sampleEnvironment(world: Pick<WorldBlueprint, 'terrain' | 'water
     const col = Math.min(zones.columns - 2, Math.floor(gx));
     const row = Math.min(zones.rows - 2, Math.floor(gz));
     const u = gx - col, v = gz - row, offset = row * zones.columns + col;
-    const indices = [offset, offset + 1, offset + zones.columns, offset + zones.columns + 1];
-    const weights = [(1 - u) * (1 - v), u * (1 - v), (1 - u) * v, u * v];
-    const fields = {} as Record<EnvironmentField, number>;
+    const south = offset + zones.columns;
+    const w0 = (1 - u) * (1 - v), w1 = u * (1 - v), w2 = (1 - u) * v, w3 = u * v;
+    const nearest = Math.round(gz) * zones.columns + Math.round(gx);
+    const result = target ?? {} as EnvironmentSample;
+    result.primary = zones.primary[nearest];
+    result.regionId = zones.regionIds[nearest];
     for (const key of environmentFields) {
-        fields[key] = indices.reduce((sum, index, corner) => sum + zones.fields[key][index] * weights[corner], 0);
+        const values = zones.fields[key];
+        result[key] = values[offset] * w0 + values[offset + 1] * w1 + values[south] * w2 + values[south + 1] * w3;
     }
     // Aspect is circular: a north-facing 359°/1° transition must not become south-facing.
-    const sine = indices.reduce((sum, index, corner) => sum + Math.sin(zones.fields.aspect[index]) * weights[corner], 0);
-    const cosine = indices.reduce((sum, index, corner) => sum + Math.cos(zones.fields.aspect[index]) * weights[corner], 0);
-    fields.aspect = (Math.atan2(sine, cosine) + Math.PI * 2) % (Math.PI * 2);
-    const nearest = Math.round(gz) * zones.columns + Math.round(gx);
-    return { primary: zones.primary[nearest], regionId: zones.regionIds[nearest], ...fields };
+    const aspect = zones.fields.aspect;
+    const a = aspect[offset], b = aspect[offset + 1], c = aspect[south], d = aspect[south + 1];
+    const sine = Math.sin(a) * w0 + Math.sin(b) * w1 + Math.sin(c) * w2 + Math.sin(d) * w3;
+    const cosine = Math.cos(a) * w0 + Math.cos(b) * w1 + Math.cos(c) * w2 + Math.cos(d) * w3;
+    result.aspect = (Math.atan2(sine, cosine) + Math.PI * 2) % (Math.PI * 2);
+    return result;
 }

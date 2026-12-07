@@ -107,38 +107,47 @@ function coverageValues(attribute: BufferAttribute | InterleavedBufferAttribute)
     // semantics for normalized, interleaved and specialized attributes.
     if (!attribute.normalized && !('isInterleavedBufferAttribute' in attribute)
         && !('isFloat16BufferAttribute' in attribute)
-        && attribute.getComponent === BufferAttribute.prototype.getComponent) return Array.from(attribute.array);
-    return Array.from({length: attribute.count * attribute.itemSize}, (_, index) =>
-        attribute.getComponent(Math.floor(index / attribute.itemSize), index % attribute.itemSize));
+        && attribute.getComponent === BufferAttribute.prototype.getComponent) return attribute.array;
+    const values = new Float64Array(attribute.count * attribute.itemSize);
+    for (let vertex = 0; vertex < attribute.count; vertex++)
+        for (let component = 0; component < attribute.itemSize; component++)
+            values[vertex * attribute.itemSize + component] = attribute.getComponent(vertex, component);
+    return values;
 }
 
 function buildBodyFragment(
     source: BufferGeometry,
     attributes: [string, BufferAttribute | InterleavedBufferAttribute][],
     morphs: Map<string, {name: string; index: number}>,
-    decoded: ReadonlyMap<string, number[]>,
+    decoded: ReadonlyMap<string, ArrayLike<number>>,
     surface: Omit<BodySurface, 'regions'> & {regions: readonly string[]},
     covered: ReadonlySet<number>,
     planes: readonly BodyCutPlane[],
     rims: readonly SurfaceAnchor[],
     retainedPrefix?: number,
 ) {
-    // Native values stay in the read-only decoded snapshot. Only newly cut corners need
-    // append buffers; most fragment vertices are discarded during compaction below.
-    const arrays = new Map(attributes.map(([name]) => [name, [] as number[]]));
-    const points = Array.from({length: surface.positions.length / 3}, (_, vertex) =>
-        new Vector3().fromArray(surface.positions, vertex * 3));
-    const originalCount = points.length;
-    const valueAt = (name: string, vertex: number, component: number, itemSize: number) =>
-        vertex < originalCount ? decoded.get(name)![vertex * itemSize + component]
-            : arrays.get(name)![(vertex - originalCount) * itemSize + component];
+    const originals = surface.positions;
+    const originalCount = originals.length / 3;
+    const addedPoints: Vector3[] = [];
+    const readPoint = (vertex: number, out: Vector3) => vertex < originalCount
+        ? out.fromArray(originals, vertex * 3) : out.copy(addedPoints[vertex - originalCount]);
+    const startPoint = new Vector3(), endPoint = new Vector3(), scratch = new Vector3();
+    const cuts: {a: number; b: number; fraction: number}[] = [];
+    // Normals are normalized after each cut, and skin weights retain a four-joint output.
+    // Other channels are linear and can replay these same cuts one channel at a time.
+    const nonlinear = new Map<string, number[]>();
+    for (const name of ['skinIndex', 'skinWeight', 'normal'])
+        if (decoded.has(name)) nonlinear.set(name, []);
+    const componentAt = (base: ArrayLike<number>, added: ArrayLike<number>, vertex: number,
+        component: number, itemSize: number) => vertex < originalCount ? base[vertex * itemSize + component]
+        : added[(vertex - originalCount) * itemSize + component];
     const indices: number[] = [];
     const coverageWeights: {vertex: number; influences: [number, number][]}[] = [];
     const rimPoints = new Map<number, Vector3[]>();
     for (const anchor of rims) {
         const point = new Vector3();
         for (let k = 0; k < 3; k++) {
-            point.addScaledVector(points[surface.indices[anchor.triangle * 3 + k]], anchor.barycentric[k]);
+            point.addScaledVector(readPoint(surface.indices[anchor.triangle * 3 + k], scratch), anchor.barycentric[k]);
         }
         const list = rimPoints.get(anchor.triangle) ?? [];
         if (!list.some(other => point.distanceToSquared(other) < 1e-14)) list.push(point);
@@ -160,17 +169,11 @@ function buildBodyFragment(
         return values;
     };
     const mix = (a: number, b: number, fraction: number) => {
-        const vertex = points.length;
-        points.push(points[a].clone().lerp(points[b], fraction));
-        for (const [name, attribute] of attributes) {
-            const list = arrays.get(name)!;
-            for (let k = 0; k < attribute.itemSize; k++) {
-                list.push(valueAt(name, a, k, attribute.itemSize) * (1 - fraction)
-                    + valueAt(name, b, k, attribute.itemSize) * fraction);
-            }
-        }
-        const joints = arrays.get('skinIndex')!;
-        const weights = arrays.get('skinWeight')!;
+        const vertex = originalCount + addedPoints.length;
+        addedPoints.push(readPoint(a, new Vector3()).lerp(readPoint(b, scratch), fraction));
+        cuts.push({a, b, fraction});
+        const joints = nonlinear.get('skinIndex')!;
+        const weights = nonlinear.get('skinWeight')!;
         const merged = new Map<number, number>();
         for (const [sourceVertex, amount] of [[a, 1 - fraction], [b, fraction]]) {
             for (const [joint, weight] of influencesAt(sourceVertex)) {
@@ -186,35 +189,49 @@ function buildBodyFragment(
             joints[(vertex - originalCount) * 4 + k] = top[k]?.[0] ?? 0;
             weights[(vertex - originalCount) * 4 + k] = (top[k]?.[1] ?? 0) / total;
         }
-        const normals = arrays.get('normal');
+        const normals = nonlinear.get('normal');
         if (normals) {
-            const normal = new Vector3().fromArray(normals, (vertex - originalCount) * 3).normalize();
-            normals.splice((vertex - originalCount) * 3, 3, ...normal.toArray());
+            const base = decoded.get('normal')!;
+            for (let c = 0; c < 3; c++)
+                scratch.setComponent(c, componentAt(base, normals, a, c, 3) * (1 - fraction)
+                    + componentAt(base, normals, b, c, 3) * fraction);
+            scratch.normalize();
+            normals.push(scratch.x, scratch.y, scratch.z);
         }
         return vertex;
     };
 
+    const polygonA: number[] = [], polygonB: number[] = [];
     for (let triangle = 0; triangle < surface.triangles; triangle++) {
         if (covered.has(triangle)) continue;
-        const originalCorners = [...surface.indices.slice(triangle * 3, triangle * 3 + 3)];
-        let polygon = [...originalCorners];
+        const first = surface.indices[triangle * 3], second = surface.indices[triangle * 3 + 1],
+            third = surface.indices[triangle * 3 + 2];
+        let polygon = polygonA, clipped = polygonB;
+        polygon.length = 0;
+        polygon.push(first, second, third);
         for (const plane of planes) {
             // Select the original face, never unlabelled corners inserted by another cut.
-            const matches = originalCorners.map(vertex => plane.regions.includes(surface.regions[vertex]));
-            const selected = plane.regionMatch === 'any' ? matches.some(Boolean) : matches.every(Boolean);
+            const regions = plane.regions;
+            const selected = plane.regionMatch === 'any'
+                ? regions.includes(surface.regions[first]) || regions.includes(surface.regions[second]) || regions.includes(surface.regions[third])
+                : regions.includes(surface.regions[first]) && regions.includes(surface.regions[second]) && regions.includes(surface.regions[third]);
             if (!selected) continue;
-            const normal = new Vector3(...plane.normal);
-            const distance = (vertex: number) => points[vertex].dot(normal) + plane.constant;
-            const next: number[] = [];
+            const distance = (vertex: number) => {
+                const p = readPoint(vertex, scratch);
+                return p.x * plane.normal[0] + p.y * plane.normal[1] + p.z * plane.normal[2] + plane.constant;
+            };
+            clipped.length = 0;
+            let da = distance(polygon[0]);
             for (let k = 0; k < polygon.length; k++) {
-                const a = polygon[k];
-                const b = polygon[(k + 1) % polygon.length];
-                const da = distance(a);
+                const a = polygon[k], b = polygon[(k + 1) % polygon.length];
                 const db = distance(b);
-                if (da >= 0) next.push(a);
-                if ((da >= 0) !== (db >= 0)) next.push(mix(a, b, da / (da - db)));
+                if (da >= 0) clipped.push(a);
+                if ((da >= 0) !== (db >= 0)) clipped.push(mix(a, b, da / (da - db)));
+                da = db;
             }
-            polygon = next;
+            const previous = polygon;
+            polygon = clipped;
+            clipped = previous;
             if (!polygon.length) break;
         }
         // Subdivide the body edge at shared contacts instead of offsetting clothing.
@@ -224,14 +241,15 @@ function buildBodyFragment(
             for (let k = 0; k < polygon.length; k++) {
                 const a = polygon[k];
                 const b = polygon[(k + 1) % polygon.length];
-                const edge = points[b].clone().sub(points[a]);
+                readPoint(a, startPoint);
+                const edge = readPoint(b, endPoint).sub(startPoint);
                 const length = edge.lengthSq();
                 next.push(a);
                 if (!length) continue;
                 const cuts = contacts.map(point => ({point,
-                    fraction: point.clone().sub(points[a]).dot(edge) / length,
+                    fraction: point.clone().sub(startPoint).dot(edge) / length,
                 })).filter(({point, fraction}) => fraction > 1e-7 && fraction < 1 - 1e-7
-                    && points[a].clone().addScaledVector(edge, fraction).distanceToSquared(point) < 1e-12)
+                    && startPoint.clone().addScaledVector(edge, fraction).distanceToSquared(point) < 1e-12)
                     .sort((a, b) => a.fraction - b.fraction);
                 for (const {fraction} of cuts) next.push(mix(a, b, fraction));
             }
@@ -247,9 +265,10 @@ function buildBodyFragment(
     const geometry = new BufferGeometry();
     geometry.morphTargetsRelative = source.morphTargetsRelative;
     const retained: number[] = [];
-    const remap = new Int32Array(points.length).fill(-1);
-    const prefix = retainedPrefix ?? points.length;
-    if (!Number.isInteger(prefix) || prefix < 0 || prefix > points.length)
+    const pointCount = originalCount + addedPoints.length;
+    const remap = new Int32Array(pointCount).fill(-1);
+    const prefix = retainedPrefix ?? pointCount;
+    if (!Number.isInteger(prefix) || prefix < 0 || prefix > pointCount)
         throw new Error('Invalid retained native vertex prefix.');
     for (let vertex = 0; vertex < prefix; vertex++) {
         remap[vertex] = retained.length;
@@ -259,13 +278,25 @@ function buildBodyFragment(
         remap[vertex] = retained.length;
         retained.push(vertex);
     }
+    const linearChannel = new Float64Array(cuts.length * Math.max(...attributes.map(([, attribute]) => attribute.itemSize)));
     for (const [name, attribute] of attributes) {
+        const base = decoded.get(name)!;
+        let added: ArrayLike<number> | undefined = nonlinear.get(name);
+        if (!added) {
+            for (let cut = 0; cut < cuts.length; cut++) {
+                const {a, b, fraction} = cuts[cut];
+                for (let c = 0; c < attribute.itemSize; c++)
+                    linearChannel[cut * attribute.itemSize + c] = componentAt(base, linearChannel, a, c, attribute.itemSize) * (1 - fraction)
+                        + componentAt(base, linearChannel, b, c, attribute.itemSize) * fraction;
+            }
+            added = linearChannel;
+        }
         const count = retained.length * attribute.itemSize;
         const typed = name === 'skinIndex' ? new Uint16Array(count) : new Float32Array(count);
         for (let index = 0; index < retained.length; index++)
             for (let component = 0; component < attribute.itemSize; component++)
                 typed[index * attribute.itemSize + component] =
-                    valueAt(name, retained[index], component, attribute.itemSize);
+                    componentAt(base, added, retained[index], component, attribute.itemSize);
         const copied = new BufferAttribute(typed, attribute.itemSize);
         copied.name = attribute.name;
         const morph = morphs.get(name);

@@ -1,3 +1,4 @@
+import type { ModuleBindingV2 } from './BodyFitAdapter';
 import { assetDigest } from './AssetDigest';
 import { preparedCharacterCatalog } from './PreparedCharacterCatalog';
 import { characterAsync, type CharacterPreparationObserver } from './CharacterPreparation';
@@ -23,4 +24,25 @@ export async function verifiedCharacterBytes(url: string, originalSha256: string
         throw new Error('Meshy asset bytes differ from the frozen identity: ' + resource);
     if (!entry) return bytes;
     return characterAsync(observe, kind + '-unpack', () => unpackPreparedBytes(bytes, entry.originalBytes), resource);
+}
+
+/** The indexed sidecars store independent anchors and weights for each body LOD.
+ * Decode only the metadata and active correspondence table after digest verification. */
+export function parseCharacterBinding(bytes: ArrayBuffer, sha256: string, lod: number): ModuleBindingV2 {
+    const decoder = new TextDecoder();
+    const entry = preparedCharacterCatalog.entries.find(item => item.originalSha256 === sha256);
+    if (entry && 'bindingLods' in entry) {
+        const {prefixEnd, suffixStart, values} = entry.bindingLods;
+        const selected = values[lod];
+        if (selected) {
+            const data = new Uint8Array(bytes);
+            const binding = JSON.parse(decoder.decode(data.subarray(0, prefixEnd)) +
+                decoder.decode(data.subarray(suffixStart))) as ModuleBindingV2;
+            binding.lods[lod] = JSON.parse(decoder.decode(data.subarray(selected[0], selected[1])));
+            return binding;
+        }
+    }
+    const binding = JSON.parse(decoder.decode(bytes)) as ModuleBindingV2;
+    if (!binding.precomputedNative && binding.lods?.[lod]) binding.lods = {[lod]: binding.lods[lod]};
+    return binding;
 }

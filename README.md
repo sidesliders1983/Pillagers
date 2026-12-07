@@ -33,6 +33,14 @@ npm run build
 npm run preview
 ```
 
+To distribute the playable campaign, run `pnpm run package:game`. The command produces
+`artifacts/pillagers-game.zip` and an expanded static site in `artifacts/pillagers-game/`.
+Serve the contents over HTTP at the origin root. Both `/` and `/fjord-play` open the campaign.
+The game package includes both quality presets and all current and historical island recipes.
+Standard house and camp textures use up to 512 pixels, with 256-pixel material maps.
+Low uses up to 256 and 128 pixels respectively. The 26 textured native models in the Low character catalog use verified derivatives of up to 256 pixels before the browser decodes them. Low pines load 512-pixel maps and share the Standard pine geometry. Standard residents use their authored texture set. Both presets share the same rig and geometry. The build compares geometry byte-for-byte
+and verifies the canonical SHA-256 for each reconstructed island before packaging.
+
 The provided pnpm lockfile also supports `pnpm install`, `pnpm dev`, and `pnpm build`. Do not commit `Assets/` or `dist/`. All runtime publications under `public/` are versioned, including house manifests, prepared GLBs and the Terrain kit in `public/terrain/`.
 
 `npm run validate:public` checks runtime manifests, hashes, GLB containers and external glTF resources. CI also uses `--tracked` to reject public files omitted from Git. This check needs no original source files.

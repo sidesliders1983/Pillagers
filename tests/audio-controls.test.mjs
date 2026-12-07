@@ -69,8 +69,8 @@ test('ordinary sound settings describe the installed mix and still wait for expl
     }
 });
 
-test('saved sound intent unlocks on ordinary start/control gestures and survives moving the settings into the game', async () => {
-    const dom = new JSDOM('<section id="campaign-start"><button id="continue">Continue</button></section><main id="fjord-play"><button id="clock">Start</button></main>',
+test('game controls resume saved sound intent and respect later mute changes', async () => {
+    const dom = new JSDOM('<section id="campaign-start"></section><main id="fjord-play"><button id="clock">Start</button></main>',
         { url: 'http://game.invalid/fjord-play', pretendToBeVisual: true });
     const names = ['window', 'document', 'HTMLElement', 'AbortController'];
     const previous = Object.fromEntries(names.map(name => [name, globalThis[name]]));
@@ -90,12 +90,12 @@ test('saved sound intent unlocks on ordinary start/control gestures and survives
         controls = new AudioControls(audio, false);
         document.querySelector('#campaign-start').append(controls.root);
         assert.equal(contexts, 0, 'Persisted preference alone cannot bypass the browser gesture');
-        document.querySelector('#continue').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
+        document.querySelector('#fjord-play').append(controls.root);
+        document.querySelector('#clock').click();
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(audio.enabled, true);
         assert.equal(context.state, 'running');
         assert.equal(audio.settings.master, .7);
-        document.querySelector('#fjord-play').append(controls.root);
         context.state = 'suspended';
         document.querySelector('#clock').dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true }));
         await new Promise(resolve => setImmediate(resolve));

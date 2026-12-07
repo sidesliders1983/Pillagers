@@ -1,10 +1,12 @@
 import { assetDigest } from '../characters/AssetDigest';
 import { unpackPreparedBytes } from '../core/PreparedBytes';
+import { unpackIsland } from './PackedIsland';
 import { campaignIslandCatalog } from './BakedIslandCatalog';
 import { adoptCampaignIsland, islandRecipe, type IslandRecipe } from './CampaignIsland';
 import { terrainPreview } from '../world-generation/TerrainPreview';
 import type { GeneratedResult, GenerationProgress } from '../world-generation/GenerationTask';
 
+type IslandEntry = typeof campaignIslandCatalog.entries[number] & { packedBytes?: number };
 type Emit = (event: GenerationProgress) => void;
 
 /** Read one exact, build-validated island. No generation or pool preload on the player's device. */
@@ -14,7 +16,7 @@ export async function loadBakedCampaignIsland(seed: number, requested?: IslandRe
     if (requested && (requested.version !== recipe.version || requested.seed !== recipe.seed ||
         requested.generatorVersion !== recipe.generatorVersion))
         throw new Error('Campaign island recipe does not match its seed or supported version.');
-    const entry = campaignIslandCatalog.entries.find(value =>
+    const entry: IslandEntry | undefined = campaignIslandCatalog.entries.find(value =>
         value.version === recipe.version && value.seed === recipe.seed);
     if (!entry || recipe.generatorVersion !== campaignIslandCatalog.generatorVersion)
         throw new Error('The prepared island is absent from this build.');
@@ -35,7 +37,8 @@ export async function loadBakedCampaignIsland(seed: number, requested?: IslandRe
         return bytes;
     });
     const result = await measure('island-unpack', async () => {
-        const bytes = await unpackPreparedBytes(compressed!, entry.jsonBytes);
+        const bytes = await unpackPreparedBytes(compressed!, entry.packedBytes ?? entry.jsonBytes);
+        if (entry.packedBytes) return unpackIsland(bytes, recipe.version);
         return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as GeneratedResult;
     });
     compressed = undefined;
