@@ -24,6 +24,19 @@ The benchmark served the extracted 103,412,580-byte ZIP, SHA-256 `664122ff2e8207
 
 The 50% whole-session PSS target is 1,032.27 MiB for this baseline. Both builds reached their peak during startup. The running measurement spans one 30-second period per build. SwiftShader used 281.28% of one CPU in the baseline and 294.11% in the release. Physical GPU behavior and power draw were outside this test.
 
+## Campaign start with sound enabled
+
+The same seed and camera ran with sound active in both builds. The baseline used a saved unmuted preference. The Alpha 0.2 game opened a fresh player profile and activated the mixer on **New game**. Each build played wind, waves, a gull and a cow, advanced the clock, and finished with ten residents, three livestock and zero page or HTTP errors. [Baseline samples](sound-baseline.json.gz) · [Alpha 0.2 samples](sound-alpha.json.gz)
+
+| Measurement | Baseline | Alpha 0.2 | Change |
+| --- | ---: | ---: | ---: |
+| Peak PSS, whole session (MiB) | 2,042.12 | 1,070.87 | −47.56% |
+| Peak PSS, running (MiB) | 2,010.74 | 1,070.87 | −46.74% |
+| CPU milliseconds per animation callback | 7,778.00 | 3,565.45 | −54.16% |
+| Time from first browser sample to running (s) | 206.53 | 26.22 | −87.30% |
+
+This single sound-enabled comparison reached a whole-session peak 49.81 MiB above the 50% target. The measured game ZIP contains 103,413,014 bytes, with SHA-256 `d5a65e10e5b7a14fc9a65986f27cab1107512a6d597837b8f6a4defb122a73ee`. Its build ID is `local-005acd67334209b00918` from clean commit `e2a88be2f2c9e4cf4ff2a48cfd585bd24b4dbd11`.
+
 ## Reproduction on Linux
 
 Use the same Chromium binary, display size, motion preference and machine for both builds. Install Playwright Core as QA tooling outside the game package if it is unavailable in the checkout. For each build, point the benchmark at the directory containing the built `index.html`. Extract the release ZIP before testing it.
