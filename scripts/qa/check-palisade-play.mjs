@@ -27,7 +27,25 @@ await page.addInitScript(() => {
 const panel = page.getByRole('region', { name: 'Fortifications' });
 const control = name => panel.getByRole('button', { name, exact: true });
 const ready = () => page.locator('#fjord-canvas[data-ready=true]').waitFor({ timeout: 240000 });
-const screenshot = phase => page.screenshot({ path: join(directory, mode + '-' + phase + '.png') });
+async function screenshot(phase) {
+    if (phase !== 'failure') {
+        await page.waitForFunction(() => performance.getEntriesByType('resource').some(r => r.name.includes('/fortifications/kit.glb')));
+        // Wait for the ordinary camera glide and shared kit decode before capturing the proposed site.
+        await page.evaluate(() => new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => reject(new Error('The review camera did not settle.')), 30000);
+            let previous, stableFrames = 0;
+            function sample() {
+                const pose = JSON.parse(document.querySelector('#fjord-canvas').dataset.camera).world;
+                stableFrames = previous && Math.hypot(...[12, 13, 14].map(i => pose[i] - previous[i])) < .01 ? stableFrames + 1 : 0;
+                previous = pose;
+                if (stableFrames >= 6) { clearTimeout(timeout); resolve(); }
+                else requestAnimationFrame(sample);
+            }
+            requestAnimationFrame(sample);
+        }));
+    }
+    await page.screenshot({ path: join(directory, mode + '-' + phase + '.png') });
+}
 async function verifyClock() {
     const run = page.locator('#fjord-run');
     const before = await page.locator('#fjord-canvas').getAttribute('data-time');

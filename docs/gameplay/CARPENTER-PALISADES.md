@@ -38,6 +38,24 @@ The first playable kit uses the outer upright and cap from the existing reposito
 
 The separately commissioned Meshy upright has task ID `01a254e3-a8b4-7734-8fa9-19746a1e3489`. Its low-poly preview used 5 credits with a target of 120 triangles. The Cloud network policy blocked the source download, so its topology and appearance still await inspection. The published prototype measurements above come from the repository-derived kit.
 
+## Verification
+
+The source revision for the Chromium desktop and emulated touch runs and the package measurements was `b8bdc4a3`. Chromium opened a new seed-42 campaign from the normal menu. Daugirdas took the Carpenter occupation, reserved all five founding Materials and completed the two half walls and gate. After closing the gate and reloading the campaign, the same project still showed its closed gate and its receipt for five Materials used. The clock advanced with the door closed before and after reload. Opening it restored the passage. Physical-device testing remains open.
+
+Run `node --test tests/palisades.test.mjs` for the deterministic movement, accounting and save fixtures. With a locally served game package, run `node scripts/qa/check-palisade-play.mjs URL OUTPUT_DIR desktop` or use `touch` as the last argument. The browser check uses the same optional `PILLAGERS_PLAYWRIGHT_MODULE` and `PILLAGERS_CHROMIUM` settings as the other browser measurements.
+
+| Package measured with `pnpm run package:game` | Main `bfac5c9d` | First milestone `b8bdc4a3` | Change |
+| --- | ---: | ---: | ---: |
+| Published files | 501 | 503 | +2 |
+| Expanded bytes | 117,012,376 | 117,193,390 | +181,014 |
+| ZIP bytes | 103,413,014 | 103,479,318 | +66,304 |
+
+The runtime GLB and manifest together add 149,720 bytes. Both packages passed the existing publication limits.
+
+The desktop captures show the closed gate and the same project after continuing the campaign. [Closed gate](../qa/311-palisades/desktop-closed.webp) · [Restored open gate](../qa/311-palisades/desktop-restored.webp)
+
+The touch captures show the compact placement review and the restored gate on a 393 × 852 viewport. [Placement review](../qa/311-palisades/touch-preview.webp) · [Restored open gate](../qa/311-palisades/touch-restored.webp)
+
 ## Issue 311 follow-up
 
 The first milestone covers the player settlement. Rival construction decisions and discovery-dependent presentation, matched encounter comparisons, seasonal and quality captures, and the 0/32/128-section performance series remain open.
