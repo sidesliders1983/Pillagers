@@ -1,3 +1,4 @@
+import { fortificationContext } from './Fortifications';
 import { encounterRulesFor } from './OnSiteEncounters';
 import type { SimulationState, SimulationEvent } from './SimulationCore';
 import type { PhysicalExpeditionContext } from './SpatialExpeditions';
@@ -277,13 +278,14 @@ function inSettlement(position: Point2, bounds: Bounds2, margin = 0) {
 function sees(context: PhysicalExpeditionContext, policy: TerritorialPolicy, from: Point2, to: Point2) {
     if (Math.hypot(from.x - to.x, from.z - to.z) > policy.sightRadius) return false;
     const surface = createBlueprintSurface(context.world);
-    return traceTerrainSightline(context.world,
-        { ...from, y: surface.surfaceHeightAt(from.x, from.z) + policy.eyeHeight },
-        { ...to, y: surface.surfaceHeightAt(to.x, to.z) + policy.eyeHeight }).visible;
+    const observer = { ...from, y: surface.surfaceHeightAt(from.x, from.z) + policy.eyeHeight };
+    const seen = { ...to, y: surface.surfaceHeightAt(to.x, to.z) + policy.eyeHeight };
+    return !context.blocksSight?.(observer, seen) && traceTerrainSightline(context.world, observer, seen).visible;
 }
 /** Resolve both sides from saved canonical presence, never caller-supplied positions. */
 export function territorialContact(root: SimulationState, context: PhysicalExpeditionContext,
     defendingClanId: string, intrudingClanId: string, intruderId: string): TerritoryObservation | undefined {
+    context = fortificationContext(root,context)!;
     const saved = root.world?.territory;
     const defender = clanById(root, defendingClanId), intruder = clanById(root, intrudingClanId);
     if (!saved || saved.worldId !== context.worldId || !defender || !intruder || defender === intruder ||

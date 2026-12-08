@@ -47,6 +47,9 @@ export function palisadeReservation(segment: PalisadeSegment): PalisadeFootprint
         halfWidth: segment.span / 2 + palisadeKit.postWidth / 2, halfDepth: halfDepth + swing / 2 };
 }
 export function passageIntersects(box: PalisadeFootprint, from: Point2, to: Point2, clearance = 0) {
+    return !!palisadeIntersection(box, from, to, clearance);
+}
+export function palisadeIntersection(box: PalisadeFootprint, from: Point2, to: Point2, clearance = 0): [number, number] | undefined {
     const c = Math.cos(box.angle), s = Math.sin(box.angle);
     const ox = from.x - box.x, oz = from.z - box.z, dx = to.x - from.x, dz = to.z - from.z;
     let enter = 0, leave = 1;
@@ -54,12 +57,12 @@ export function passageIntersects(box: PalisadeFootprint, from: Point2, to: Poin
         const origin = axis === 0 ? c * ox + s * oz : -s * ox + c * oz;
         const delta = axis === 0 ? c * dx + s * dz : -s * dx + c * dz;
         const radius = (axis === 0 ? box.halfWidth : box.halfDepth) + clearance;
-        if (Math.abs(delta) < 1e-10) { if (Math.abs(origin) > radius) return false; continue; }
+        if (Math.abs(delta) < 1e-10) { if (Math.abs(origin) > radius) return undefined; continue; }
         const a = (-radius - origin) / delta, b = (radius - origin) / delta;
         enter = Math.max(enter, Math.min(a, b)); leave = Math.min(leave, Math.max(a, b));
-        if (enter > leave) return false;
+        if (enter > leave) return undefined;
     }
-    return true;
+    return [enter, leave];
 }
 export function overlapsPalisade(first: PalisadeFootprint, second: PalisadeFootprint, margin = 0) {
     const dx = second.x - first.x, dz = second.z - first.z;

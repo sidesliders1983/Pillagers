@@ -15,7 +15,11 @@ import { eventFacts } from './EventFacts';
 import { completeIslandMission, observeIslandMission, sampleReconMission, recordIslandSightings, validateIslandMission, type IslandMissionTask } from './IslandMissions';
 
 export interface PhysicalExpeditionContext {
-    palisadePaths?: () => readonly (readonly Point2[])[];
+    /** Optional headless profiling sink. Receives only completed, non-authoritative counters. */
+    reportDefenceWork?: (work: Readonly<import('./RivalDefencePolicy').DefenceTickWork>) => void;
+    palisadePaths?: (owner: SimulationState) => readonly (readonly Point2[])[];
+    navigationBudget?: import('../world-generation/LandRoutes').NavigationBudget;
+    blocksSight?: (from: Point2 & { y: number }, to: Point2 & { y: number }) => boolean;
     blocksPassage?: import('../world-generation/LandRoutes').LandRouteContext['blocksPassage'];
     encounterPolicy?: Partial<EncounterPolicy>;
     livestockPositionsByClan?: Record<string, Record<string, Point2>>;

@@ -2,7 +2,7 @@ import type { SimulationState } from './SimulationCore';
 import { spatialMemberPosition, type PhysicalExpeditionContext } from './SpatialExpeditions';
 import type { Bounds2, Point2 } from '../world-generation/WorldBlueprint';
 import { createBlueprintSurface } from '../world-generation/TerrainQueries';
-import { planRoute } from '../world-generation/LandRoutes';
+import { planRoute, propagateRouteBudget } from '../world-generation/LandRoutes';
 import { personaAway } from './WorldExpeditions';
 import { isProvidingCare } from './FamilyMechanics';
 import { miningBusy } from './Mining';
@@ -15,6 +15,7 @@ export interface PresenceSite {
     center: Point2;
     bounds: Bounds2;
     homes: Record<string, Point2>;
+    protectedPaths?: Point2[][];
 }
 export interface IndoorPlacement {
     version: 1;
@@ -45,7 +46,7 @@ export interface ResidentPresenceState {
     version: 1;
     worldId: string;
     adoptedAt: number;
-    site: { center: Point2; bounds: Bounds2 };
+    site: { center: Point2; bounds: Bounds2; protectedPaths?: Point2[][] };
     residents: Record<string, ResidentPresence>;
 }
 const tick = (state: SimulationState) => state.time.winter * state.ticksPerWinter + state.time.tick;
@@ -120,7 +121,8 @@ export function bindResidentPresence(state: SimulationState, context: PhysicalEx
             mode: 'local', incidentId: null, facing: null, ceremonyUntil: null, blockedTicks: 0 };
     }
     state.residentPresence = { version: 1, worldId: context.worldId, adoptedAt: tick(state),
-        site: { center: { ...site.center }, bounds: { ...site.bounds } }, residents };
+        site: { center: { ...site.center }, bounds: { ...site.bounds },
+            ...(site.protectedPaths?.length ? { protectedPaths: structuredClone(site.protectedPaths) } : {}) }, residents };
 }
 export function assertPresenceSite(state: SimulationState, context: PhysicalExpeditionContext, site: PresenceSite) {
     const bounds = site.bounds, terrain = context.world.terrain.bounds;
@@ -131,6 +133,9 @@ export function assertPresenceSite(state: SimulationState, context: PhysicalExpe
         bounds.minX < terrain.minX || bounds.maxX > terrain.maxX ||
         bounds.minZ < terrain.minZ || bounds.maxZ > terrain.maxZ)
         throw new Error('Invalid canonical resident site.');
+    if (site.protectedPaths && (!Array.isArray(site.protectedPaths) || site.protectedPaths.some(path =>
+        !Array.isArray(path) || path.some(p => !point(p) || p.x < terrain.minX || p.z < terrain.minZ ||
+            p.x > terrain.maxX || p.z > terrain.maxZ)))) throw new Error('Invalid settlement paths.');
     const surface = createBlueprintSurface(context.world);
     for (const [id, home] of Object.entries(site.homes)) {
         if (!state.personas[id] || !point(home) ||
@@ -147,6 +152,8 @@ export function validateResidentPresence(state: SimulationState) {
     if (saved.version !== 1 || typeof saved.worldId !== 'string' || !saved.worldId || saved.worldId.length > 256 ||
         !uint(saved.adoptedAt) || !saved.site || !point(saved.site.center) || !saved.site.bounds ||
         !Object.values(saved.site.bounds).every(Number.isFinite) ||
+        saved.site.protectedPaths !== undefined && (!Array.isArray(saved.site.protectedPaths) ||
+            saved.site.protectedPaths.some(path => !Array.isArray(path) || path.some(p => !point(p)))) ||
         saved.site.bounds.minX >= saved.site.bounds.maxX || saved.site.bounds.minZ >= saved.site.bounds.maxZ ||
         !saved.residents || Array.isArray(saved.residents) || Object.keys(saved.residents).length > 4096) fail();
     for (const [id, actor] of Object.entries(saved.residents)) {
@@ -199,7 +206,7 @@ export function setPresenceRoute(actor: ResidentPresence, target: Point2, contex
         actor.previousPosition = { ...actor.position };
         actor.blockedTicks = 0;
         return true;
-    } catch { return false; }
+    } catch (error) { propagateRouteBudget(error); return false; }
 }
 
 

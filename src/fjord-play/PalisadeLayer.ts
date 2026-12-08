@@ -1,3 +1,4 @@
+import type { ObservedPalisade } from './ObservedPalisades';
 import { Color, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Object3D, Raycaster, Vector2, type Camera } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { StructureSeasonTint } from '../world/StructureSeasonTint';
@@ -6,7 +7,8 @@ import type { Point2, WorldBlueprint } from '../world-generation/WorldBlueprint'
 import { palisadeKit, palisadePoint, palisadeSegments, type PalisadeLine } from '../fortifications/PalisadeKit';
 import { palisadeSegmentId, type FortificationState } from '../simulation/Fortifications';
 
-interface PickId { projectId: string; segmentId: string }
+type PickId = { type: 'owned'; projectId: string; segmentId: string } |
+    { type: 'observed'; segment: ObservedPalisade };
 interface Instance { transform: Matrix4; pick?: PickId; color: Color }
 export interface PalisadePreview { line: PalisadeLine; valid: boolean }
 
@@ -20,7 +22,7 @@ export class PalisadeLayer {
     private snow = 0;
     private disposed = false;
     private epoch = -1;
-    private revision = -1;
+    private signature = '';
     private preview?: PalisadePreview;
     private terrain?: WorldBlueprint;
     private stamp = 0;
@@ -38,16 +40,19 @@ export class PalisadeLayer {
         this.decorate?.(source);
         if (this.disposed) this.releaseTemplates();
     }
-    async sync(world: WorldBlueprint, epoch: number, registry?: FortificationState, preview?: PalisadePreview) {
-        const revision = registry?.revision ?? 0;
-        if (this.disposed || this.terrain === world && this.epoch === epoch && this.revision === revision && this.preview === preview) return;
-        this.terrain = world; this.epoch = epoch; this.revision = revision; this.preview = preview;
+    async sync(world: WorldBlueprint, epoch: number, registry?: FortificationState, preview?: PalisadePreview,
+        observed: readonly ObservedPalisade[] = []) {
+        const signature = JSON.stringify([registry?.worldId, registry?.clanId, registry?.projects
+            .filter(p => p.status !== 'cancelled').map(p => [p.id, p.status, p.line, p.gateOpen]), observed]);
+        if (this.disposed || this.terrain === world && this.epoch === epoch && this.signature === signature && this.preview === preview) return;
+        this.terrain = world; this.epoch = epoch; this.signature = signature; this.preview = preview;
         const stamp = ++this.stamp;
-        if (!preview && !registry?.projects.some(p => p.status !== 'cancelled')) { this.clear(); return; }
+        for (const batch of this.batches.values()) { batch.mesh.count = 0; batch.picks = []; }
+        if (!preview && !observed.length && !registry?.projects.some(p => p.status !== 'cancelled')) { this.clear(); return; }
         try { await (this.library ??= this.load()); }
         catch (error) {
             if (this.disposed) return;
-            this.library = undefined; this.revision = -1;
+            this.library = undefined; this.signature = '';
             throw error;
         }
         if (stamp !== this.stamp || this.disposed) return;
@@ -59,13 +64,14 @@ export class PalisadeLayer {
             if (!instances.has(part)) instances.set(part, []);
             instances.get(part)!.push({ transform: pose.matrix.clone(), pick, color });
         }
-        function line(layout: PalisadeLine, done: boolean, open: boolean, tone: Color, projectId?: string) {
+        function line(layout: PalisadeLine, done: boolean, open: boolean, tone: Color, projectId?: string, observedSegment?: ObservedPalisade) {
             for (const s of palisadeSegments(layout)) {
-                const pick = projectId ? { projectId, segmentId: palisadeSegmentId(projectId, s.index) } : undefined;
+                const pick: PickId | undefined = observedSegment ? { type: 'observed', segment: observedSegment } :
+                    projectId ? { type: 'owned', projectId, segmentId: palisadeSegmentId(projectId, s.index) } : undefined;
                 const y = ground.surfaceHeightAt(s.center.x, s.center.z);
                 if (!done) { add('unfinished-' + s.kind, s.center, s.angle, y, tone, pick); continue; }
                 for (const pos of [s.a, s.b]) {
-                    const key = (projectId ? 'built/' : 'preview/') + pos.x.toFixed(3) + '/' + pos.z.toFixed(3);
+                    const key = (observedSegment ? observedSegment.ownerId + '/' : projectId ? 'built/' : 'preview/') + pos.x.toFixed(3) + '/' + pos.z.toFixed(3);
                     if (posts.has(key)) continue;
                     posts.add(key); add('post', pos, s.angle, ground.surfaceHeightAt(pos.x, pos.z), tone, pick);
                 }
@@ -79,6 +85,8 @@ export class PalisadeLayer {
         }
         for (const p of registry?.projects ?? []) if (p.status !== 'cancelled')
             line(p.line, p.status === 'complete', p.gateOpen, white, p.id);
+        for (const s of observed) line({ start: s.start, heading: s.heading, modules: [s.module] },
+            s.complete, s.gateOpen ?? true, white, undefined, s);
         if (preview) line(preview.line, true, true, preview.valid ? valid : invalid);
         for (const [part, batch] of this.batches) if (!instances.has(part)) { batch.mesh.count = 0; batch.picks = []; }
         for (const [part, group] of instances) {

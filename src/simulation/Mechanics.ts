@@ -290,6 +290,24 @@ export function recordOccupationChange(state:SimulationState,id:string,next:Occu
     if(person.occupationHistory.length>0)info.switchedUntilTick=simulationTick(state)+state.mechanics.config.switchTicks;
 }
 
+/** The same ledger, work progress and switch cost serve player and autonomous assignments. */
+export function assignClanOccupation(state: SimulationState, id: string, next: Occupation | null, locked: boolean) {
+    const person = state.personas[id];
+    if (personaAway(state, id)) throw new Error('Persona away on expedition');
+    if (!person || person.deathWinter !== null) throw new Error('Persona must be alive');
+    if (next !== null && state.mechanics && personaAge(state, id) < state.mechanics.config.workAge)
+        throw new Error('Persona below work age');
+    if (next !== null && !availableOccupationIds(state).includes(next)) throw new Error('Unknown occupation');
+    recordOccupationChange(state, id, next, locked);
+    if (person.occupation === next) return;
+    const active = person.occupationHistory.at(-1);
+    if (active && active.endedAt === null) active.endedAt = { ...state.time };
+    person.occupation = next;
+    if (next !== null) person.occupationHistory.push({ occupation: next, startedAt: { ...state.time }, endedAt: null });
+    emit(state, 'OccupationAssigned', id, { occupation: next, name: person.name, age: personaAge(state, id),
+        ...(!locked ? { autonomous: true } : {}) });
+}
+
 function occupationExperience(state:SimulationState,id:string,role:Occupation):number {
     return (personaIdentity(state,id)?.occupationHistory??[]).filter(entry=>entry.occupation===role).reduce((ticks,entry)=>{
         const end=entry.endedAt??state.time;
@@ -316,10 +334,7 @@ function reviewCareers(state:SimulationState):void {
             const retention=Math.floor(occupationExperience(state,id,person.occupation)/state.ticksPerWinter)*config.experienceRetentionBpsPerWinter;
             if(best.fit-currentFit<config.careerMinimumGainBps+retention)continue;
         }
-        recordOccupationChange(state,id,best.role,false);
-        const active=person.occupationHistory.at(-1);if(active?.endedAt===null)active.endedAt={...state.time};
-        person.occupation=best.role;person.occupationHistory.push({occupation:best.role,startedAt:{...state.time},endedAt:null});
-        emit(state,'OccupationAssigned',id,{occupation:best.role,name:person.name,age:personaAge(state,id),autonomous:true});
+        assignClanOccupation(state, id, best.role, false);
     }
 }
 

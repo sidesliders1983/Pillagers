@@ -1,7 +1,16 @@
 import type { Bounds2, Point2, WorldBlueprint } from './WorldBlueprint';
 import { createBlueprintSurface } from './TerrainQueries';
 
+export interface NavigationBudget { limit: number; expanded: number }
+export class RouteBudgetDeferred extends Error {
+    constructor() { super('Navigation proof deferred.'); }
+}
+export function propagateRouteBudget(error: unknown) {
+    if (error instanceof RouteBudgetDeferred) throw error;
+}
+
 export interface LandRouteContext {
+    navigationBudget?: NavigationBudget;
     world: Pick<WorldBlueprint, 'terrain' | 'waterLevel' | 'navigation' | 'settlement' | 'rivalSite'>;
     exclusions?: readonly Bounds2[];
     blocksPassage?: (from: Point2, to: Point2, clearance: number) => boolean;
@@ -165,6 +174,11 @@ export function planRoute(context: LandRouteContext, target: Point2, origin?: Po
     let expanded = 0;
     const neighbours = new Int32Array(8);
     while (heap.length && expanded++ < 40000) {
+        const budget = context.navigationBudget;
+        if (budget) {
+            if (budget.expanded >= budget.limit) throw new RouteBudgetDeferred();
+            budget.expanded++;
+        }
         const current = pop(), i = current.id;
         if (current.cost !== costs[i]) continue;
         if (i === end) break;

@@ -62,6 +62,24 @@ The desktop captures show the closed gate and the same project after continuing 
 
 The touch captures show the compact placement review and the restored gate on a 393 × 852 viewport. [Placement review](../qa/311-palisades/touch-preview.webp) · [Restored open gate](../qa/311-palisades/touch-restored.webp)
 
-## Issue 311 follow-up
+## Rival settlement
 
-The first milestone covers the player settlement. Rival construction decisions and discovery-dependent presentation, matched encounter comparisons, seasonal and quality captures, and the 0/32/128-section performance series remain open.
+The physical island rival can commission one paid wall, half wall or gate at a time. Its Carpenter walks to the site and works there under the same rules as yours. Occupied homes, existing work routes and the last usable exit stay accessible. The rival can add a secondary gate after two completed flanks. A wall must lengthen a known land approach by at least two navigation grid spacings to qualify. The planner ranks the benefit per Material and gives the last known hostile approach triple weight.
+
+| Rival's current assessment | Desired maximum sections | Gross Materials per 1,000 ticks |
+| --- | ---: | ---: |
+| Calm | 4 | 3 |
+| Watchful | 8 | 5 |
+| Alarm | 16 | 7 |
+
+A fresh local sighting puts the clan on watch. An Alerted sighting remains relevant for 250 ticks. A Hostile sighting or locally witnessed hostile encounter raises alarm for 500 ticks and keeps the clan watchful through tick 2,000. The rival stores up to 16 distinct incidents. A gate can close when a hostile visitor is actually seen approaching it. After 100 ticks without such a sighting it can reopen. An occupied door, the last exit and a resident's necessary return route take priority. Actual wall height, posts, gate leaves, terrain and the open aperture affect both clans' sightlines.
+
+The rival reviews construction every 25 ticks. It keeps an occupied-building upkeep reserve, the cost of one urgently needed home and two operating Materials. It can spend at most half the remaining surplus and must keep Food at or above 125% of its current seasonal requirement before starting construction. An occupied building with maintenance debt pauses new projects. The spending window counts every paid deposit, including a project that is later cancelled.
+
+An available Carpenter has first choice. The rival may temporarily assign another eligible resident while preserving its last productive food and Materials workers. Before borrowing a productive worker it checks its own Food, upkeep and work progress across the next 1,000 ticks, including Winter debits and the occupation switch penalty. A paid job can wait for a replacement. After 1,000 ticks without labour it can be cancelled under the normal refund rule.
+
+In Fjord Play, a rival section appears when your clan can currently observe its entire footprint. Select it to inspect a wall, construction stakes or a gate. If your observers leave, its present condition is hidden again. Your own palisades keep their ordinary project controls.
+
+### Try the rival wall
+
+Import the seed-42 campaign from **Load game → Import campaign**, then choose **Continue campaign**. Two founding-clan scouts have reached the rival settlement. The saved camera faces the rival's completed four-metre wall. The test clan started with extra Food and Materials and an appointed Carpenter, then chose and paid for this site through normal simulation. [Importable campaign](../qa/343-rival-defence/saves/observed-rival.json)

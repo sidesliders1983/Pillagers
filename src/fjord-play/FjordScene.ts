@@ -732,7 +732,7 @@ export function createFjordScene(options: {
                             }
                         });
                     }
-                    await palisades.sync(campaign.blueprint, session.personalHistoryEpoch, state.fortifications, palisadePreview);
+                    await palisades.sync(campaign.blueprint, session.personalHistoryEpoch, state.fortifications, palisadePreview, view.rival.fortifications);
                     if (!current()) return;
                     const observedEntities = [...view.entities, ...view.rival.entities];
                     const communityReservations = view.communityHearthSite?.occupancy ?? [];
@@ -1456,7 +1456,7 @@ export function createFjordScene(options: {
         },
         async previewPalisade(preview?: PalisadePreview) {
             palisadePreview = preview;
-            if (world && !inactive()) await palisades.sync(campaign.blueprint, session.personalHistoryEpoch, session.readSnapshot().fortifications, preview);
+            if (world && !inactive()) await palisades.sync(campaign.blueprint, session.personalHistoryEpoch, session.readSnapshot().fortifications, preview, campaign.readProjection().rival.fortifications);
         },
         pickPalisade(x: number, y: number) {
             return palisades.pick(camera, x, y, canvas.getBoundingClientRect());
