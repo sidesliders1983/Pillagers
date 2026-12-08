@@ -3,7 +3,7 @@ export const core = load('../src/simulation/SimulationCore.ts');
 const { assignClanOccupation } = load('../src/simulation/Mechanics.ts');
 export const advance = (s, n, c) => core.applyCommand(s, { type: 'AdvanceTicks', ticks: n }, c);
 export const rivalOf = s => s.world.targetClans[s.world.island.clanId];
-export function defenceFixture({ barriers = true, food = 350, materials = 30, carpenter = true } = {}) {
+export function defenceFixture({ barriers = true, food = 350, materials = 30, carpenter = true, harbor = { x: 8, z: 28 } } = {}) {
     const bounds = { minX: 0, maxX: 192, minZ: 0, maxZ: 192 },
         cols = 97;
     const grid = { bounds, spacing: 2, columns: cols, rows: cols };
@@ -20,7 +20,7 @@ export function defenceFixture({ barriers = true, food = 350, materials = 30, ca
         waterLevel: -2,
         terrain: { ...grid, heights },
         navigation: { ...grid, cells },
-        settlement: { center: { x: 26, z: 28 }, harbor: { x: 8, z: 28 }, accessPaths: [] },
+        settlement: { center: { x: 26, z: 28 }, harbor, accessPaths: [] },
         rivalSite: {
             version: 1,
             candidateId: 'rival-pocket-1',

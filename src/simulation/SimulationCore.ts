@@ -28,7 +28,7 @@ import {
 import { applySmitheryCommand, validateSmithery, type SmitheryState, type SmitheryCommand } from './Smithery';
 import { seededRandom } from '../characters/seededRandom';
 import { assertIslandClanWorld, type IslandClanLandscape } from './IslandClans';
-import { applySpatialCommand, stepSpatialExpeditions, requireSpatialAdvance, validateSpatialExpeditions } from './SpatialExpeditions';
+import { applySpatialCommand, canonicalDiscoveryObservers, stepSpatialExpeditions, requireSpatialAdvance, validateSpatialExpeditions } from './SpatialExpeditions';
 import { applyLongshipCommand, type LongshipCommand } from './LongshipTransport';
 import type { PhysicalExpeditionContext, SpatialExpeditionCommand } from './SpatialExpeditions';
 export { exploreOffer, startExpeditionOffer, inspectSpatialExpeditions } from './SpatialExpeditions';
@@ -183,8 +183,7 @@ export function initializePhysicalDiscovery(input: SimulationState,
         return structuredClone(input);
     }
     const state = structuredClone(input);
-    const observers = [{ id: 'founding-settlement', kind: 'settlement' as const, ...world.settlement.center }];
-    if (world.settlement.harbor) observers.push({ id: 'founding-landing', kind: 'settlement', ...world.settlement.harbor });
+    const observers = canonicalDiscoveryObservers(state, world);
     state.discovery = createClanDiscovery(world, worldId, state.clan.id, observers,
         state.time.winter * state.ticksPerWinter + state.time.tick);
     validateState(state);

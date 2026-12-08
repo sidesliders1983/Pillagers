@@ -8,7 +8,7 @@ import { embarkReachedGroup, longshipReturnTicks, recallLongship, releaseLongshi
     type ExpeditionTransport, type LongshipPose } from './LongshipTransport';
 import type { Bounds2, Point2, WorldBlueprint } from '../world-generation/WorldBlueprint';
 import { createBlueprintSurface } from '../world-generation/TerrainQueries';
-import { commitClanObservation, assertDiscoveryWorld } from './ClanDiscovery';
+import { commitClanObservation, assertDiscoveryWorld, type ClanObservation } from './ClanDiscovery';
 import type { SimulationState } from './SimulationCore';
 import { absoluteTick, expeditionEligible, groupMission, nextExpeditionGroupId } from './WorldExpeditions';
 import { eventFacts } from './EventFacts';
@@ -711,23 +711,21 @@ export function stepSpatialExpeditions(state: SimulationState, context?: Physica
     if (observe) refreshSpatialObservations(state, bound);
     return remaining;
 }
-function refreshSpatialObservations(state: SimulationState, context: PhysicalExpeditionContext) {
-    const observations = [{
-        id: 'founding-settlement', kind: 'settlement' as const,
-        ...context.world.settlement.center
-    }];
-    if (context.world.settlement.harbor) observations.push({
-        id: 'founding-landing',
-        kind: 'settlement', ...context.world.settlement.harbor
-    });
-    const parties = Object.values(state.world!.spatial!.missions).filter(m => m.status !== 'Returned' && m.status !== 'Prepared' && m.status !== 'Lost')
+/** The founding sites and physically present expedition members supply discovery and structural sight. */
+export function canonicalDiscoveryObservers(state: SimulationState, world: Pick<WorldBlueprint, 'settlement'>): ClanObservation[] {
+    const observations: ClanObservation[] = [{ id: 'founding-settlement', kind: 'settlement', ...world.settlement.center }];
+    if (world.settlement.harbor) observations.push({ id: 'founding-landing', kind: 'landing', ...world.settlement.harbor });
+    const parties = Object.values(state.world?.spatial?.missions ?? {}).filter(m => m.status !== 'Returned' && m.status !== 'Prepared' && m.status !== 'Lost')
         .flatMap(mission => mission.memberRoutes ? mission.memberIds.filter(id => state.personas[id]?.deathWinter === null)
             .map(id => ({ id: mission.id + ':' + id, kind: 'expedition' as const, ...spatialMemberPosition(mission, id) })) :
             [{ id: mission.id, kind: 'expedition' as const, ...spatialMissionPosition(mission) }]);
-    const unique = parties.filter((p, i) => parties.findIndex(q => q.x === p.x && q.z === p.z) === i);
+    return [...observations, ...parties.filter((p, i) => parties.findIndex(q => q.x === p.x && q.z === p.z) === i)];
+}
+function refreshSpatialObservations(state: SimulationState, context: PhysicalExpeditionContext) {
+    const observations = canonicalDiscoveryObservers(state, context.world);
     state.discovery = commitClanObservation(state.discovery!, context.world, context.worldId,
-        state.clan.id, [...observations, ...unique], absoluteTick(state));
-    recordIslandSightings(state, context, unique);
+        state.clan.id, observations, absoluteTick(state));
+    recordIslandSightings(state, context, observations.filter(p => p.kind === 'expedition'));
 }
 export function requireSpatialAdvance(state: SimulationState, context?: PhysicalExpeditionContext) {
     if (Object.values(state.world?.spatial?.missions ?? {}).some(m => m.status !== 'Returned' && m.status !== 'Lost'))

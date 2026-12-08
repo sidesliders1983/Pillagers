@@ -78,7 +78,7 @@ The rival reviews construction every 25 ticks. It keeps an occupied-building upk
 
 An available Carpenter has first choice. The rival may temporarily assign another eligible resident while preserving its last productive food and Materials workers. Before borrowing a productive worker it checks its own Food, upkeep and work progress across the next 1,000 ticks, including Winter debits and the occupation switch penalty. A paid job can wait for a replacement. After 1,000 ticks without labour it can be cancelled under the normal refund rule.
 
-In Fjord Play, a rival section appears when your clan can currently observe its entire footprint. Select it to inspect a wall, construction stakes or a gate. If your observers leave, its present condition is hidden again. Your own palisades keep their ordinary project controls.
+In Fjord Play, a rival section appears when its footprint is in current view and your settlement or scouts have a clear sightline to the timber. Seeing the ground behind a wall does not reveal a gate there. A scout who walks around the wall or sees both gate leaves through an opening can inspect the gate's current pose. Closing the opening hides the rear gate and its selection immediately. Select visible sections to inspect a wall, construction stakes or a gate. Your own palisades keep their ordinary project controls.
 
 ### Try the rival wall
 

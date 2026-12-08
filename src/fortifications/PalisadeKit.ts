@@ -1,4 +1,5 @@
 import type { Bounds2, Point2 } from '../world-generation/WorldBlueprint';
+import type { ViewPoint } from '../world-generation/SettlementVisibility';
 
 /** Metres in the game world. Local X runs from connector A to B, +Z faces outside. */
 export const palisadeKit = {
@@ -9,6 +10,7 @@ export const palisadeKit = {
 export type PalisadeModule = keyof typeof palisadeKit.span;
 export interface PalisadeLine { start: Point2; heading: number; modules: PalisadeModule[] }
 export interface PalisadeFootprint { x: number; z: number; angle: number; halfWidth: number; halfDepth: number }
+export interface PalisadeSightSolid { box: PalisadeFootprint; bottom: number; top: number }
 export interface PalisadeSegment { index: number; kind: PalisadeModule; a: Point2; b: Point2; center: Point2; angle: number; span: number }
 
 export function validPalisadeLine(line: PalisadeLine) {
@@ -39,6 +41,22 @@ export function palisadeBodies(segment: PalisadeSegment, open: boolean): Palisad
     if (!open) return [...posts, { ...center, angle, halfWidth: half, halfDepth: depth }];
     return [...posts, ...[-1, 1].map(side => ({ ...palisadePoint(center, angle, side * half, -half / 2),
         angle, halfWidth: depth, halfDepth: half / 2 }))];
+}
+/** The opaque panel or moving leaves. Posts and the overhead lintel are separate solids. */
+export function palisadePanels(segment: PalisadeSegment, open: boolean, groundY: number): PalisadeSightSolid[] {
+    const bodies = palisadeBodies(segment, open);
+    if (segment.kind === 'gate') return bodies.slice(2).map(box => ({ box, bottom: groundY + .05, top: groundY + 1.90 }));
+    return [{ box: bodies[0], bottom: groundY - palisadeKit.groundEmbed, top: groundY + palisadeKit.height - .02 }];
+}
+
+/** Entry fraction of a 3D ray into this timber, clipped against its footprint and its height. */
+export function palisadeSightEntry(solid: PalisadeSightSolid, from: ViewPoint, to: ViewPoint) {
+    if (Math.max(from.y, to.y) < solid.bottom || Math.min(from.y, to.y) > solid.top) return undefined;
+    const interval = palisadeIntersection(solid.box, from, to);
+    if (!interval || from.y === to.y) return interval?.[0];
+    const dy = to.y - from.y, a = (solid.bottom - from.y) / dy, b = (solid.top - from.y) / dy;
+    const enter = Math.max(interval[0], Math.min(a, b)), leave = Math.min(interval[1], Math.max(a, b));
+    return enter <= leave ? enter : undefined;
 }
 /** The entire inward sweep is reserved before building and checked on either gate transition. */
 export function palisadeReservation(segment: PalisadeSegment): PalisadeFootprint {

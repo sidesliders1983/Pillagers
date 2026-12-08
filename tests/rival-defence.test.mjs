@@ -242,12 +242,13 @@ test('both clans share eye-height wall, gate aperture and lintel geometry; reope
     assert.equal(reopened.blocksPassage(a, b, 0.4), false);
 });
 test('observed segments are indivisible and read-only; mere mapping and a partially visible gate sweep are hidden', () => {
-    const { state, context } = defenceFixture(),
+    const { state, context } = defenceFixture({ barriers: false }),
         worldId = context.worldId,
         owner = rivalOf(state).clan.id;
     const registry = {
         clanId: owner,
         worldId,
+        accessRevision: 1,
         projects: [
             {
                 id: 'private-household-project',
@@ -267,7 +268,9 @@ test('observed segments are indivisible and read-only; mere mapping and a partia
     };
     const view = inspectClanDiscovery(state.discovery, state.clan.id),
         bytes = Buffer.alloc(view.visible.length / 2, 255);
-    const project = visible => observedPalisades({ ...view, visible, explored: bytes.toString('hex') }, registry);
+    rivalOf(state).fortifications = registry;
+    const world = { ...context.world, settlement: { ...context.world.settlement, center: { x: 106, z: 82 } } };
+    const project = visible => observedPalisades(state, world, { ...view, visible, explored: bytes.toString('hex') });
     const all = project(bytes.toString('hex'));
     assert.equal(all.length, 2);
     assert.deepEqual(

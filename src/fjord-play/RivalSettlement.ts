@@ -86,7 +86,7 @@ export function inspectRivalSettlement(state: SimulationState, world: WorldBluep
     const visibility = discoveryAt(knowledge, center.x, center.z);
     const site = visibility === 'unknown' ? undefined : { id: link.siteId, center: { ...center } };
     const target = state.world!.targetClans[link.clanId];
-    const walls = observedPalisades(knowledge, target.fortifications);
+    const walls = observedPalisades(state, world, knowledge);
     const fortifications = walls.length ? { fortifications: walls } : {};
     const projection = prepared ?? projectRivalSettlement(target, world);
     const presented = [...projection.entities, ...projectCombatDeaths(state, target, world)];

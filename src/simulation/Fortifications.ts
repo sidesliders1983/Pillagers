@@ -1,6 +1,6 @@
 import { fortificationSite, physicalRival } from './FortificationSite';
 import { residentMovementConfig } from '../systems/SocialEncounters';
-import { palisadeIntersection, compatibleJoin, axisAlignedPlot, overlapsPalisade, palisadeBodies, palisadeKit, palisadePoint, palisadeReservation, palisadeSegments, passageIntersects, validPalisadeLine, type PalisadeFootprint, type PalisadeLine, type PalisadeModule } from '../fortifications/PalisadeKit';
+import { palisadeSightEntry, palisadePanels, compatibleJoin, axisAlignedPlot, overlapsPalisade, palisadeBodies, palisadeKit, palisadePoint, palisadeReservation, palisadeSegments, passageIntersects, validPalisadeLine, type PalisadeFootprint, type PalisadeSightSolid, type PalisadeLine, type PalisadeModule } from '../fortifications/PalisadeKit';
 import { planRoute, propagateRouteBudget, RouteBudgetDeferred } from '../world-generation/LandRoutes';
 import { createBlueprintSurface } from '../world-generation/TerrainQueries';
 import type { Point2 } from '../world-generation/WorldBlueprint';
@@ -74,26 +74,22 @@ function bodies(registry: FortificationState) {
     indices.set(registry, { revision: registry.accessRevision, boxes });
     return boxes;
 }
-interface SightSolid { box: PalisadeFootprint; bottom: number; top: number }
-const sightLayouts = new WeakMap<FortificationState, { revision: number; world: PhysicalExpeditionContext['world']; solids: SightSolid[] }>();
+const sightLayouts = new WeakMap<FortificationState, { revision: number; world: PhysicalExpeditionContext['world']; solids: PalisadeSightSolid[] }>();
 function sightSolids(registry: FortificationState, world: PhysicalExpeditionContext['world']) {
     const cached = sightLayouts.get(registry);
     if (cached?.revision === registry.accessRevision && cached.world === world) return cached.solids;
-    const ground = createBlueprintSurface(world), solids: SightSolid[] = [];
+    const ground = createBlueprintSurface(world), solids: PalisadeSightSolid[] = [];
     for (const project of registry.projects) {
         if (project.status !== 'complete') continue;
         for (const segment of palisadeSegments(project.line)) {
             const y = ground.surfaceHeightAt(segment.center.x,segment.center.z);
             const add = (box: PalisadeFootprint, low: number, high: number, base = y) =>
                 solids.push({ box, bottom: base + low, top: base + high });
-            const shapes = palisadeBodies(segment,project.gateOpen);
+            solids.push(...palisadePanels(segment, project.gateOpen, y));
             for (const end of [segment.a, segment.b]) add({ ...end, angle: segment.angle,
                 halfWidth: palisadeKit.postWidth/2, halfDepth: palisadeKit.postWidth/2 },
                 -palisadeKit.groundEmbed, palisadeKit.height, ground.surfaceHeightAt(end.x,end.z));
-            if (segment.kind !== 'gate') {
-                add(shapes[0], -palisadeKit.groundEmbed, palisadeKit.height - .02);
-            } else {
-                for (const leaf of shapes.slice(2)) add(leaf, .05, 1.90);
+            if (segment.kind === 'gate') {
                 add({ ...segment.center, angle: segment.angle, halfWidth: segment.span/2, halfDepth: .13 },
                     palisadeKit.height - .25, palisadeKit.height - .01);
             }
@@ -125,13 +121,8 @@ export function fortificationContext(root: SimulationState, input?: PhysicalExpe
     const result: PhysicalExpeditionContext = { ...context,
         blocksPassage: (a, b, clearance) => !!context.blocksPassage?.(a, b, clearance) ||
             boxes.some(box => passageIntersects(box, a, b, clearance)),
-        blocksSight: (a, b) => !!context.blocksSight?.(a,b) || registries.some(reg => sightSolids(reg,context.world).some(solid => {
-            if (Math.max(a.y,b.y) < solid.bottom || Math.min(a.y,b.y) > solid.top) return false;
-            const crossing = palisadeIntersection(solid.box,a,b);
-            if (!crossing) return false;
-            const first = a.y + (b.y-a.y)*crossing[0], last = a.y + (b.y-a.y)*crossing[1];
-            return Math.max(first,last) >= solid.bottom && Math.min(first,last) <= solid.top;
-        })) };
+        blocksSight: (a, b) => !!context.blocksSight?.(a,b) ||
+            registries.some(reg => sightSolids(reg,context.world).some(solid => palisadeSightEntry(solid, a, b) !== undefined)) };
     if (!gateOverride) collisionBindings.set(context,{ local, rival, localRevision, rivalRevision, result });
     unwrapped.set(result, context);
     return result;
