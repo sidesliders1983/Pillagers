@@ -6,6 +6,12 @@ Open a home from **Settlement → Homes**, or select the Community Hearth. Open 
 
 **Confirm construction** reserves the quoted Materials. Start the simulation and the named Carpenter walks to the worksite. Short construction stakes mark the reservation. Select the stakes or reopen the project from the panel to see progress, assign another Carpenter or cancel. The finished gate opens inward. Select the gate or its project to close or reopen it. The doorway and its swing must be clear when the gate changes state. The project list also provides touch controls for small or distant sections.
 
+## Try the saved settlement
+
+On the `/fjord-play` start screen, choose **Load game → Import campaign**, select `docs/qa/311-palisades/saves/fjordside-palisade.json` from your checkout, then choose **Continue campaign**. [Save file](../qa/311-palisades/saves/fjordside-palisade.json)
+
+In this seed-42 settlement, Daugirdas has finished two half walls and a closed gate. Open **Settlement → Homes**, select the first household, then choose **Fortifications → founding-clan/palisade-1 → Open gate**.
+
 ## Economy and saves
 
 | Module | Span | Materials | Work at 100% productivity |
