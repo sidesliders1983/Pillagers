@@ -82,4 +82,4 @@ In Fjord Play, a rival section appears when your clan can currently observe its 
 
 ### Try the rival wall
 
-Import the seed-42 campaign from **Load game → Import campaign**, then choose **Continue campaign**. Two founding-clan scouts have reached the rival settlement. The saved camera faces the rival's completed four-metre wall. The test clan started with extra Food and Materials and an appointed Carpenter, then chose and paid for this site through normal simulation. [Importable campaign](../qa/343-rival-defence/saves/observed-rival.json)
+Import the seed-42 campaign from **Load game → Import campaign**, then choose **Continue campaign**. Two founding-clan scouts have reached the rival settlement. The saved camera faces the rival's completed four-metre wall. Select **Palisade visit** to fold away the expedition controls, then select the wall. The test clan started with extra Food and Materials and an appointed Carpenter, then chose and paid for this site through normal simulation. [Importable campaign](../qa/343-rival-defence/saves/observed-rival.json)

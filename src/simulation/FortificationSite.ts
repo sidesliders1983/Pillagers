@@ -17,15 +17,28 @@ export function physicalRival(root: SimulationState) {
     return link ? root.world!.targetClans[link.clanId] : undefined;
 }
 
-export function fortificationSite(root: SimulationState, owner: SimulationState, context: PhysicalExpeditionContext): FortificationSiteContext {
-    const local = owner.clan.id === root.clan.id, presence = owner.residentPresence;
-    if (!presence || presence.worldId !== context.worldId || !local && root.world?.island?.clanId !== owner.clan.id)
+export function fortificationSite(
+    root: SimulationState,
+    owner: SimulationState,
+    context: PhysicalExpeditionContext
+): FortificationSiteContext {
+    const local = owner.clan.id === root.clan.id,
+        presence = owner.residentPresence;
+    if (!presence || presence.worldId !== context.worldId || (!local && root.world?.island?.clanId !== owner.clan.id))
         throw new Error('Fortifications need their owning physical settlement.');
     const paths = context.palisadePaths?.(owner) ?? presence.site.protectedPaths ?? [];
-    const protectedPaths = local ? [...context.world.settlement.accessPaths ?? [], ...paths] : paths;
-    const anchors = [...Object.values(presence.residents).map(actor => actor.home),
-        ...owner.fortifications?.projects.filter(p => p.status === 'building').map(p => p.worksite) ?? []];
-    return { clanId: owner.clan.id, worldId: context.worldId, siteId: local ? owner.clan.id : root.world!.island!.siteId,
-        center: presence.site.center, protectedPaths, homeAndWorkAnchors: anchors,
-        shoreApproach: local ? context.world.settlement.harbor ?? undefined : undefined };
+    const protectedPaths = local ? [...(context.world.settlement.accessPaths ?? []), ...paths] : paths;
+    const anchors = [
+        ...Object.values(presence.residents).map(actor => actor.home),
+        ...(owner.fortifications?.projects.filter(p => p.status === 'building').map(p => p.worksite) ?? []),
+    ];
+    return {
+        clanId: owner.clan.id,
+        worldId: context.worldId,
+        siteId: local ? owner.clan.id : root.world!.island!.siteId,
+        center: presence.site.center,
+        protectedPaths,
+        homeAndWorkAnchors: anchors,
+        shoreApproach: local ? (context.world.settlement.harbor ?? undefined) : undefined,
+    };
 }

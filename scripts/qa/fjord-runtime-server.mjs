@@ -63,7 +63,7 @@ function instrument(source) {
     source = source.replace('lastDiagnostics = performance.now();', 'lastDiagnostics = performance.now(); audit.leave(__diagnostics);');
     source = source.replace('sceneWork = (async () => {', 'const __syncStart = performance.now(); sceneWork = (async () => {');
     source = source.replace('sceneWork = undefined;', "sceneWork = undefined; if (audit.active) audit.record('scene.syncAsyncWall', performance.now() - __syncStart);");
-    const anchor = '        renderer.setAnimationLoop(() => {';
+    const anchor = '        renderer.setAnimationLoop(';
     if (source.split(anchor).length !== 2) throw Error('Audit frame binding anchor changed');
     const sceneReferences = extracted
         ? '...audit.sceneReferences(), controller, camera, renderer, scene: presentation.root,'
@@ -114,6 +114,7 @@ function instrumentScene(source) {
     if (returnAt < 0) throw Error('Missing scene-owner return for QA');
     source = source.slice(0, returnAt) + `    audit.sceneReferences = () => ({
         motion, layer, models, world, lighting, discoveryFog, rivalScene, dressing,
+        ${source.includes('const palisades = new PalisadeLayer(') ? 'palisades,' : ''}
         campfireEffect, precipitationEffect, sceneWork,
     });\n` + source.slice(returnAt);
     return "import { audit } from '/scripts/qa/fjord-runtime-browser.mjs';\n" +
