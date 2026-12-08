@@ -450,7 +450,6 @@ function validateState(state: SimulationState, parent?: SimulationState): void {
     validateSpecialistStocks(state);
     validateMining(state);
     validateFortifications(state);
-    validateRivalDefence(state,parent);
     validateSmithery(state);
     validateWildlife(state);
     if (!state.clan.id || !state.clan.name || !Array.isArray(state.events)) throw new Error('Invalid clan/events');
@@ -506,10 +505,15 @@ function validateState(state: SimulationState, parent?: SimulationState): void {
     const hearthEvents: SimulationEvent[] = [];
     const culturalEvents: SimulationEvent[] = [];
     const merchantEvents: SimulationEvent[] = [];
+    let defenceAdoption: SimulationEvent | undefined;
     let previousEventTime = 0;
     let wildlifeSequence = 0;
     const wildlifeFirsts = new Map<string, string>();
     state.events.forEach((event, index) => {
+        if (event.type === 'RivalDefenceAdopted') {
+            if (defenceAdoption) throw new Error('Duplicate saved rival defence adoption.');
+            defenceAdoption = event;
+        }
         if (!state.fortifications && event.type?.startsWith('Palisade')) throw new Error('Missing saved fortification projects.');
         if (isCommunityHearthEvent(event) || (state.communityHearth !== undefined &&
             ['CampfireFuelConsumed', 'CampfireChanged'].includes(event.type))) hearthEvents.push(event);
@@ -534,6 +538,7 @@ function validateState(state: SimulationState, parent?: SimulationState): void {
         integer(event.time.winter, 'Event Winter'); integer(event.time.tick, 'Event tick');
         if (event.time.tick >= ticksPerWinter || event.time.winter < 800 || event.time.winter > state.time.winter || (event.time.winter === state.time.winter && event.time.tick > state.time.tick)) throw new Error('Invalid event time');
     });
+    validateRivalDefence(state, parent, defenceAdoption);
     if (state.wildlife && (state.wildlife.nextEncounter !== wildlifeSequence + 1 ||
         Object.keys(state.wildlife.firstDiscoveries).length !== wildlifeFirsts.size ||
         [...wildlifeFirsts].some(([species, id]) => state.wildlife!.firstDiscoveries[species] !== id)))

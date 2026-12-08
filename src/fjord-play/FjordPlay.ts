@@ -1197,7 +1197,7 @@ export class FjordPlay {
                 palisadePanel?.close();
                 const segment = section.segment;
                 say(!segment.complete ? 'Observed rival construction stakes.' : segment.module !== 'gate' ?
-                    'Observed rival palisade.' : segment.gateOpen ? 'Observed rival gate: open.' : 'Observed rival gate: closed.');
+                    'Observed rival palisade.' : segment.gateOpen ? 'The observed rival gate is open.' : 'The observed rival gate is closed.');
                 return true;
             }
             if (section) { palisadePanel?.open(section.projectId, section.segmentId); return true; }

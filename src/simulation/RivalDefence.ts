@@ -24,7 +24,7 @@ import {
     type ThreatTier,
 } from './RivalDefenceObservation';
 import { searchDefenceLine } from './RivalDefenceTerrain';
-import type { SimulationState, Occupation } from './SimulationCore';
+import type { SimulationEvent, SimulationState, Occupation } from './SimulationCore';
 import type { PhysicalExpeditionContext } from './SpatialExpeditions';
 
 import { rivalDefencePolicy, type DefenceTickWork } from './RivalDefencePolicy';
@@ -439,15 +439,15 @@ export function stepRivalDefence(
     }
 }
 
-export function validateRivalDefence(clan: SimulationState, root?: SimulationState) {
+export function validateRivalDefence(clan: SimulationState, root: SimulationState | undefined, receipt?: SimulationEvent) {
     const s = clan.rivalDefence;
-    const adoption = clan.events.filter(e => e.type === 'RivalDefenceAdopted');
-    if (!s && !adoption.length) return;
+    if (!s && !receipt) return;
     const fail = (): never => {
         throw new Error('Invalid saved rival defence controller or evidence.');
     };
     if (
         !s ||
+        !receipt ||
         !clan.mechanics ||
         !clan.residentPresence ||
         !clan.entityPrefix ||
@@ -459,9 +459,7 @@ export function validateRivalDefence(clan: SimulationState, root?: SimulationSta
         policy = s.policy;
     const nat = (v: number) => Number.isSafeInteger(v) && v >= 0;
     const tick = (v: number) => nat(v) && v >= s.adoptedAt && v <= now;
-    const receipt = adoption[0];
     if (
-        adoption.length !== 1 ||
         s.version !== 1 ||
         s.clanId !== clan.clan.id ||
         (link && (s.worldId !== link.worldId || s.siteId !== link.siteId)) ||
