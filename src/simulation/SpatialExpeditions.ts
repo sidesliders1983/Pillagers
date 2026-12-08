@@ -15,6 +15,8 @@ import { eventFacts } from './EventFacts';
 import { completeIslandMission, observeIslandMission, sampleReconMission, recordIslandSightings, validateIslandMission, type IslandMissionTask } from './IslandMissions';
 
 export interface PhysicalExpeditionContext {
+    palisadePaths?: () => readonly (readonly Point2[])[];
+    blocksPassage?: import('../world-generation/LandRoutes').LandRouteContext['blocksPassage'];
     encounterPolicy?: Partial<EncounterPolicy>;
     livestockPositionsByClan?: Record<string, Record<string, Point2>>;
     /** Snapshotted for new observation missions; existing routes keep their saved margin. */
@@ -544,7 +546,7 @@ function modeStepPassable(state: SimulationState, mission: SpatialMission, conte
     const speed = mission.task?.speed ?? state.world!.spatial!.policy.metresPerTick;
     const nav = context.world.navigation, surface = createBlueprintSurface(context.world);
     for (const id of mission.memberIds.filter(id => state.personas[id]?.deathWinter === null)) {
-        const route = mission.memberRoutes![id], total = routeLength(route);
+        const route = mission.memberRoutes?.[id] ?? mission.route, total = routeLength(route);
         let progress = mission.travelled;
         let advance = mission.status === 'Traveling' ? speed : 0;
         const waypoint = mission.task?.recon?.viewpoints[mission.task.recon.reachedViewpoints];
@@ -568,6 +570,7 @@ function modeStepPassable(state: SimulationState, mission: SpatialMission, conte
             const end = edgeLength ? Math.min(1, (high - edgeStart) / edgeLength) : 0;
             const from = { x: a.x + (b.x - a.x) * start, z: a.z + (b.z - a.z) * start };
             const to = { x: a.x + (b.x - a.x) * end, z: a.z + (b.z - a.z) * end };
+            if (context.blocksPassage?.(from, to, .4)) return false;
             if (mission.task?.recon) {
                 const newlyKnown = context.world.rivalSite;
                 const protectedArea = mission.task.recon.protectedBounds ?? (newlyKnown &&
@@ -654,13 +657,14 @@ export function stepSpatialExpeditions(state: SimulationState, context?: Physica
             if (now <= recon.pauseUntil && mission.status !== 'Returning') { mission.updatedAt = now; continue; }
             recon.pauseUntil = null;
         }
-        if ((mission.task || encounterRulesFor(mission)) && !modeStepPassable(state, mission, bound)) {
+        if ((mission.task || encounterRulesFor(mission) || bound.blocksPassage) && !modeStepPassable(state, mission, bound)) {
             if (mission.status === 'Returning') {
                 strand(state, mission, 'The confirmed return route is blocked.');
                 observe = true; continue;
             }
             mission.outcome = 'Cancelled';
-            beginRedirectedReturn(mission, Object.fromEntries(mission.memberIds.map(id => [id, modeReturnTrail(mission, id)])));
+            if (mission.homeOrigins) beginRedirectedReturn(mission, Object.fromEntries(mission.memberIds.map(id => [id, modeReturnTrail(mission, id)])));
+            else { mission.returnFrom = mission.travelled; mission.status = 'Returning'; }
             if (!mission.distance) { finish(state, mission, 'Cancelled'); observe = true; continue; }
             if (!modeStepPassable(state, mission, bound)) {
                 strand(state, mission, 'No safe physical return from the reached position.');

@@ -75,7 +75,7 @@ function record(state: SimulationState, type: string, details: Record<string, un
     return id;
 }
 function sees(context: PhysicalExpeditionContext, from: Point2, to: Point2) {
-    if (Math.hypot(from.x - to.x, from.z - to.z) > 8) return false;
+    if (Math.hypot(from.x - to.x, from.z - to.z) > 8 || context.blocksPassage?.(from, to, .1)) return false;
     const surface = createBlueprintSurface(context.world);
     return traceTerrainSightline(context.world,
         { ...from, y: surface.surfaceHeightAt(from.x, from.z) + 1.7 },
@@ -100,7 +100,7 @@ function routeSupported(context: PhysicalExpeditionContext, route: readonly Poin
     const surface = createBlueprintSurface(context.world), nav = context.world.navigation;
     for (let edge = 1; edge < route.length; edge++) {
         const from = route[edge - 1], to = route[edge];
-        if (context.exclusions?.some(bounds => segmentIntersectsBounds(from, to, bounds, .4))) return false;
+        if (context.blocksPassage?.(from, to, .4) || context.exclusions?.some(bounds => segmentIntersectsBounds(from, to, bounds, .4))) return false;
         const distance = Math.hypot(to.x - from.x, to.z - from.z);
         const steps = Math.max(1, Math.ceil(distance * 2));
         let previous = surface.surfaceHeightAt(from.x, from.z);
@@ -191,6 +191,14 @@ function releaseHeld(source: SimulationState, id: string, held: CustodyRecord,
         position: { ...held.position }, home: { ...held.home } }));
 }
 
+export function accessibleRaidPickup(state: SimulationState, mission: SpatialMission, context: PhysicalExpeditionContext) {
+    if (!context.blocksPassage) return true;
+    const target = context.world.rivalSite?.center;
+    return !!target && mission.memberIds.some(id => state.personas[id]?.deathWinter === null &&
+        sees(context, spatialMemberPosition(mission, id), target) &&
+        !context.blocksPassage!(spatialMemberPosition(mission, id), target, .4));
+}
+
 /** Capture removes real donor stock; it never credits the settlement before arrival. */
 export function captureTransitCargo(root: SimulationState, mission: SpatialMission,
     context: PhysicalExpeditionContext, encounterId: string): TransitManifest {
@@ -206,7 +214,7 @@ export function captureTransitCargo(root: SimulationState, mission: SpatialMissi
     const slots: TransitSlot[] = [];
     for (const carrierId of mission.memberIds.filter(id => root.personas[id]?.deathWinter === null)) {
         const position = spatialMemberPosition(mission, carrierId);
-        if (!sees(context, position, context.world.rivalSite.center)) continue;
+        if (!sees(context, position, context.world.rivalSite.center) || context.blocksPassage?.(position, context.world.rivalSite.center, .4)) continue;
         const priorities: Cargo[] = mission.task.priorities;
         for (const kind of priorities) {
             if (kind === 'People') {

@@ -8,7 +8,7 @@ import {
 import type { Point2 } from '../world-generation/WorldBlueprint';
 import type { TransitManifest } from './TransitCargo';
 import {
-    captureTransitCargo, reconcileTransitCargo, deliverTransitCargo, transitReadyForDeparture,
+    accessibleRaidPickup, captureTransitCargo, reconcileTransitCargo, deliverTransitCargo, transitReadyForDeparture,
     transitReadyForDelivery, validateTransitManifest, validateTransitWorld, stepCustody,
 } from './TransitCargo';
 import { weatherProfile } from './Weather';
@@ -173,6 +173,7 @@ function combatEquipmentRules(gear: CombatEquipment) {
     return { ...gear, ...gear.metalworking, ...gear.personalArmor };
 }
 function sees(context: PhysicalExpeditionContext, first: Point2, second: Point2) {
+    if (context.blocksPassage?.(first, second, .1)) return false;
     const surface = createBlueprintSurface(context.world);
     return traceTerrainSightline(context.world,
         { ...first, y: surface.surfaceHeightAt(first.x, first.z) + 1.7 },
@@ -409,7 +410,7 @@ export function stepOnSiteEncounters(state: SimulationState, context?: PhysicalE
             const defenders = presentDefenders(state, mission, context);
             if (defenders.length) commitContact(state, mission, entry, defenders);
             else if (now(state) >= (mission.task?.operateUntil ?? entry.nextExchangeAt) - 8)
-                resolveEncounter(state, mission, entry, 'undefended');
+                resolveEncounter(state, mission, entry, accessibleRaidPickup(state, mission, context) ? 'undefended' : 'withdrew');
         }
         if (['engaging', 'withdrawing'].includes(entry.phase) &&
             entry.exchangeIndex < rules.policy.maximumExchanges && now(state) >= entry.nextExchangeAt)
@@ -422,6 +423,12 @@ export function stepOnSiteEncounters(state: SimulationState, context?: PhysicalE
         }
         if (mission.task?.type === 'Pillage' && entry.phase === 'resolved' && ['won', 'undefended'].includes(entry.outcome!) && rules.operationResolvedAt === null &&
             now(state) >= mission.task!.operateUntil - 8) {
+            if (!accessibleRaidPickup(state, mission, context)) {
+                rules.operationResolvedAt = now(state); rules.operationSuccess = false;
+                beginRedirectedReturn(mission, Object.fromEntries(mission.memberIds.map(id => [id, modeReturnTrail(mission, id)])));
+                mission.outcome = 'Cancelled'; rules.phase = 'returning';
+                continue;
+            }
             rules.manifest = captureTransitCargo(state, mission, context, entry.id);
             rules.operationResolvedAt = now(state);
             rules.operationSuccess = true;

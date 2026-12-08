@@ -36,3 +36,10 @@
 }
 
 .fjord-mining fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
+
+.fjord-palisades label { display: block; margin-block: .5rem; }
+.fjord-palisades select {
+    max-width: 100%; min-height: 44px; margin-inline-start: .25rem;
+    color: var(--fs-text); background: var(--fs-card); border: 1px solid var(--fs-border);
+    border-radius: var(--fs-radius-control); font: inherit;
+}

@@ -4,6 +4,7 @@ import { createBlueprintSurface } from './TerrainQueries';
 export interface LandRouteContext {
     world: Pick<WorldBlueprint, 'terrain' | 'waterLevel' | 'navigation' | 'settlement' | 'rivalSite'>;
     exclusions?: readonly Bounds2[];
+    blocksPassage?: (from: Point2, to: Point2, clearance: number) => boolean;
 }
 export const maximumTargetCorrection = 8;
 export interface LandRouteOptions {
@@ -48,7 +49,7 @@ export function planRoute(context: LandRouteContext, target: Point2, origin?: Po
         Math.round((p.x - bounds.minX) / nav.spacing);
     const supported = (p: Point2) => inside(p) && Boolean(nav.cells[index(p)]);
     const sampleRate = options.strictNavigation ? 2 : 1;
-    const free = (p: Point2) => !context.exclusions?.some(b =>
+    const free = (p: Point2) => !context.blocksPassage?.(p, p, .4) && !context.exclusions?.some(b =>
         p.x >= b.minX - .4 && p.x <= b.maxX + .4 && p.z >= b.minZ - .4 && p.z <= b.maxZ + .4);
     const tested = new Uint8Array(nav.cells.length);
     const safe = (i: number) => {
@@ -60,7 +61,7 @@ export function planRoute(context: LandRouteContext, target: Point2, origin?: Po
         return tested[i] === 1;
     };
     let end = index(target);
-    const adjusted = !safe(end);
+    const adjusted = !safe(end) || !!context.blocksPassage?.(target, point(end), .4);
     if (surface.surfaceHeightAt(target.x, target.z) <= world.waterLevel + .25)
         throw new Error('Choose a land destination. This spot is in the water.');
     if (adjusted && options.allowTargetAdjustment === false)
@@ -74,7 +75,7 @@ export function planRoute(context: LandRouteContext, target: Point2, origin?: Po
         for (let dz = -reach; dz <= reach; dz++) for (let dx = -reach; dx <= reach; dx++) {
             const p = { x: nearest.x + dx * nav.spacing, z: nearest.z + dz * nav.spacing };
             const distance = Math.hypot(p.x - target.x, p.z - target.z);
-            if (!inside(p) || distance > radius || !safe(index(p))) continue;
+            if (!inside(p) || distance > radius || !safe(index(p)) || context.blocksPassage?.(target, p, .4)) continue;
             const samples = Math.max(1, Math.ceil(distance * sampleRate));
             let previous = surface.surfaceHeightAt(target.x, target.z), connected = true;
             for (let step = 1; step <= samples; step++) {
@@ -98,6 +99,7 @@ export function planRoute(context: LandRouteContext, target: Point2, origin?: Po
     const exits = context.exclusions?.filter(b => home.x >= b.minX - .4 && home.x <= b.maxX + .4 &&
         home.z >= b.minZ - .4 && home.z <= b.maxZ + .4) ?? [];
     const connectorSafe = (p: Point2) => {
+        if (context.blocksPassage?.(home, p, .4)) return false;
         if (options.strictExclusions && context.exclusions?.some(bounds =>
             !exits.includes(bounds) && segmentIntersectsBounds(home, p, bounds, .4))) return false;
         const length = Math.hypot(p.x - home.x, p.z - home.z), steps = Math.max(1, Math.ceil(length * sampleRate));
@@ -113,12 +115,12 @@ export function planRoute(context: LandRouteContext, target: Point2, origin?: Po
         return true;
     };
     let start = index(home);
-    if (!safe(start) || origin && !connectorSafe(point(start))) {
+    if (!safe(start) || (origin || context.blocksPassage) && !connectorSafe(point(start))) {
         const alternatives = [];
         const reach = Math.max(1, Math.ceil(12 / nav.spacing));
         for (let dz = -reach; dz <= reach; dz++) for (let dx = -reach; dx <= reach; dx++) {
             const p = { x: home.x + dx * nav.spacing, z: home.z + dz * nav.spacing };
-            if (inside(p) && safe(index(p)) && (!origin || connectorSafe(point(index(p))))) alternatives.push(index(p));
+            if (inside(p) && safe(index(p)) && (!(origin || context.blocksPassage) || connectorSafe(point(index(p))))) alternatives.push(index(p));
         }
         alternatives.sort((a, b) => Math.hypot(point(a).x - home.x, point(a).z - home.z) -
             Math.hypot(point(b).x - home.x, point(b).z - home.z) || a - b);
@@ -186,6 +188,7 @@ export function planRoute(context: LandRouteContext, target: Point2, origin?: Po
             const nextCost = costs[i] + (diagonal ? Math.SQRT2 : 1);
             if (costs[next] <= nextCost) continue;
             const b = point(next);
+            if (context.blocksPassage?.(a, b, .4)) continue;
             if (options.strictExclusions && context.exclusions?.some(bounds =>
                 segmentIntersectsBounds(a, b, bounds, .4))) continue;
             let passable = true;

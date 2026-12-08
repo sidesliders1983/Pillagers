@@ -272,7 +272,7 @@ export class FjordCampaign {
                     }] : []);
         }, () => Object.fromEntries(Object.keys(this.session.readSnapshot().landing?.longships ?? {})
             .map(id => [id, longshipBerth(this.layout.mooring)])), () => this.presenceSites(),
-            () => this.livestockPositions());
+            () => this.livestockPositions(), () => this.readProjection().ground.paths.map(path => path.points));
     }
     /** Prepare new-campaign deposits before discovery/founding; historical worlds stay unchanged. */
     prepareMining(): void {
