@@ -63,8 +63,9 @@ function instrument(source) {
     source = source.replace('lastDiagnostics = performance.now();', 'lastDiagnostics = performance.now(); audit.leave(__diagnostics);');
     source = source.replace('sceneWork = (async () => {', 'const __syncStart = performance.now(); sceneWork = (async () => {');
     source = source.replace('sceneWork = undefined;', "sceneWork = undefined; if (audit.active) audit.record('scene.syncAsyncWall', performance.now() - __syncStart);");
-    const anchor = '        renderer.setAnimationLoop(';
-    if (source.split(anchor).length !== 2) throw Error('Audit frame binding anchor changed');
+    const anchors = source.match(/^ {8}renderer\.setAnimationLoop\(\((?:timestamp: number)?\) => \{/gm);
+    if (anchors?.length !== 1) throw Error('Audit frame binding anchor changed');
+    const anchor = anchors[0];
     const sceneReferences = extracted
         ? '...audit.sceneReferences(), controller, camera, renderer, scene: presentation.root,'
         : `motion, layer, models, world, controller, camera, renderer, scene, lighting,

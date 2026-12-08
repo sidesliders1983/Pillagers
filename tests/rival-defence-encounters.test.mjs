@@ -191,3 +191,52 @@ test('a paid completion keeps full progress when the shared proof budget runs ou
     assert.equal(p.status, 'complete');
     assert.equal(r.events.filter(e => e.type === 'PalisadeCompleted').length, 1);
 });
+
+test('a live return route can reopen a recently closed gate and the resident crosses the opening on foot', () => {
+    const { state, context } = setupEncounter('gate', 5);
+    let game = state;
+    for (let i = 0; i < 100 && rivalOf(game).fortifications.projects[0].gateOpen; i++) game = advance(game, 1, context);
+    assert.ok(!rivalOf(game).fortifications.projects[0].gateOpen);
+    const closedAt = abs(game.time);
+    game = advance(game, 4, context);
+    const owner = rivalOf(game),
+        gate = owner.fortifications.projects[0];
+    const [id, actor] = Object.entries(owner.residentPresence.residents).find(
+        ([id, a]) => !a.incidentId && !a.placement && eligibleTerritorialObserver(owner, id)
+    );
+    // A changed site leaves this worker a single crossing at x=144. Other settlement exits remain open.
+    const narrow = {
+        ...context,
+        blocksPassage(a, b, radius) {
+            if (a.x === b.x || (a.x - 144) * (b.x - 144) > 0) return false;
+            const z = a.z + ((b.z - a.z) * (144 - a.x)) / (b.x - a.x);
+            return Math.abs(z - 128) > 1.7 - radius;
+        },
+    };
+    const origin = { x: 136, z: 128 };
+    Object.assign(actor, {
+        position: origin,
+        previousPosition: origin,
+        route: [origin],
+        distance: 0,
+        travelled: 0,
+        previousTravelled: 0,
+        mode: 'return',
+    });
+    const { setPresenceRoute } = load('../src/simulation/ResidentPresence.ts');
+    assert.ok(setPresenceRoute(actor, actor.home, fortificationContext(game, narrow, { projectId: gate.id, open: true })));
+    const next = advance(game, 1, narrow),
+        rr = rivalOf(next);
+    assert.equal(rr.rivalDefence.reason, 'access-required');
+    assert.equal(rr.fortifications.projects[0].gateOpen, true);
+    assert.ok(abs(next.time) - closedAt < rr.rivalDefence.policy.reopenTicks);
+    let previous = origin;
+    game = next;
+    for (let i = 0; i < 18; i++) {
+        const point = rivalOf(game).residentPresence.residents[id].position;
+        assert.ok(Math.hypot(point.x - previous.x, point.z - previous.z) <= 0.61);
+        previous = point;
+        game = advance(game, 1, narrow);
+    }
+    assert.ok(previous.x > 144);
+});

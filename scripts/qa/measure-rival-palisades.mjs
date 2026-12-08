@@ -31,7 +31,10 @@ try {
             console.error(e.message);
         });
         page.setDefaultTimeout(120000);
-        await page.addInitScript(saved => sessionStorage.setItem('pillagers.fjord-play.active.v1', saved), shared.persist());
+        await page.addInitScript(saved => {
+            performance.setResourceTimingBufferSize(4000);
+            sessionStorage.setItem('pillagers.fjord-play.active.v1', saved);
+        }, shared.persist());
         const entry = new URL(url);
         entry.searchParams.set('entry', 'qa-continue');
         await page.goto(entry.href);
