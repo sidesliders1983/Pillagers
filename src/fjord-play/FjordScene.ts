@@ -1,3 +1,4 @@
+import { PalisadeLayer, type PalisadePreview } from './PalisadeLayer';
 import { FjordHdrLighting, loadHdrEnvironment } from './FjordHdrLighting';
 import { CommunityHearthLayer } from './CommunityHearthLayer';
 import { MerchantBoatLayer } from './MerchantBoatLayer';
@@ -172,13 +173,15 @@ export function createFjordScene(options: {
 
     const wetLowlandLayer = new WetLowlandLayer(decorateMaterials, import.meta.env.BASE_URL);
     const miningLayer = new MiningLayer(new MiningModelAsset(import.meta.env.BASE_URL), decorateMaterials);
+    let palisadePreview: PalisadePreview | undefined;
+    const palisades = new PalisadeLayer(import.meta.env.BASE_URL, decorateMaterials);
     const communityHearthLayer = new CommunityHearthLayer(import.meta.env.BASE_URL, decorateMaterials);
     const merchantBoatLayer = new MerchantBoatLayer(import.meta.env.BASE_URL, decorateMaterials);
     let merchantBerth: MerchantBoatBerth | null = null;
     let merchantBerthWorld: typeof campaign.blueprint | undefined;
     let merchantMooringKey = '';
     const scene = new Scene(), camera = new PerspectiveCamera(45, 1, .1, 2400);
-    scene.add(miningLayer.root, wetLowlandLayer.root, communityHearthLayer.root, merchantBoatLayer.root);
+    scene.add(palisades.root, miningLayer.root, wetLowlandLayer.root, communityHearthLayer.root, merchantBoatLayer.root);
     const targetGeometry = new RingGeometry(2.7, 3, 48);
     const targetMaterial = new MeshBasicMaterial({
         color: '#ffe09a', side: DoubleSide,
@@ -285,6 +288,7 @@ export function createFjordScene(options: {
         const appearance = seasonAppearance.current;
         weatherTint?.applyAppearance(appearance);
         layer?.setSeasonAppearance(appearance);
+        palisades.setSnowAmount(appearance.snowAmount);
         miningLayer.setSnowAmount(appearance.snowAmount);
         communityHearthLayer.setSnowAmount(appearance.snowAmount);
         wetLowlandLayer.setSnowAmount(appearance.snowAmount);
@@ -728,6 +732,8 @@ export function createFjordScene(options: {
                             }
                         });
                     }
+                    await palisades.sync(campaign.blueprint, session.personalHistoryEpoch, state.fortifications, palisadePreview);
+                    if (!current()) return;
                     const observedEntities = [...view.entities, ...view.rival.entities];
                     const communityReservations = view.communityHearthSite?.occupancy ?? [];
                     const communityBounds = communityReservations.map(communityHearthObstacleBounds);
@@ -1241,6 +1247,7 @@ export function createFjordScene(options: {
         observer?.disconnect();
         controller.dispose();
         islandMap.dispose();
+        palisades.dispose();
         miningLayer.dispose();
         communityHearthLayer.dispose();
         merchantBoatLayer.dispose();
@@ -1446,6 +1453,13 @@ export function createFjordScene(options: {
                 wetLowlandLayer.root, dressing?.root, rivalScene?.root, wildlife?.root]
                 .filter((root): root is NonNullable<typeof root> => !!root);
             return merchantBoatLayer.pick(camera, x, y, canvas.getBoundingClientRect(), occluders, pointerType);
+        },
+        async previewPalisade(preview?: PalisadePreview) {
+            palisadePreview = preview;
+            if (world && !inactive()) await palisades.sync(campaign.blueprint, session.personalHistoryEpoch, session.readSnapshot().fortifications, preview);
+        },
+        pickPalisade(x: number, y: number) {
+            return palisades.pick(camera, x, y, canvas.getBoundingClientRect());
         },
         pickMine(x: number, y: number, pointerType: 'mouse'|'touch' = 'mouse') {
             return miningLayer.pick(camera, x, y, canvas.getBoundingClientRect(),pointerType);

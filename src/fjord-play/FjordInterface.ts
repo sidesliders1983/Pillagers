@@ -38,6 +38,7 @@ interface InterfaceHooks {
     renderPortrait?: (input: PortraitRequest) => Promise<string | undefined>;
     home?: () => void;
     trade?: () => void;
+    fortifications?: () => void;
     hearthUpgrade?: () => HearthUpgradeOffer;
     focusHearth?: () => void;
     report?: (sourceEventId: string) => void;
@@ -165,7 +166,8 @@ export class FjordInterface {
         return `<section class="fjord-home-improvements" aria-label="Home specialization and upgrades">
             <div class="fjord-home-specialization">${icon(role ? occupationIcon(role) : 'home')}<strong>${role ? esc(workLabel(role)) : 'Unspecialized'}</strong><span>Level ${homeLevel(home.upgradeLevel)}</span>${button('specialization', 'Change', 'work', 'class="fjord-home-change" aria-label="Change specialization"')}</div>
             <p>${home.matching.length} matching resident${home.matching.length === 1 ? '' : 's'} · +${home.bonusBps / 100}% bonus to matching work</p>
-            ${role && state.mechanics!.config.occupations[role]!.resource === null && !craftingOccupation(role) ? '<p class="fjord-caption">This occupation has no production output in the current campaign rules.</p>' : ''}
+            ${role === 'boatbuilder' ? '<p class="fjord-caption">Carpenters build commissioned fortifications with Materials.</p>' :
+                role && state.mechanics!.config.occupations[role]!.resource === null && !craftingOccupation(role) ? '<p class="fjord-caption">This occupation has no production output in the current campaign rules.</p>' : ''}
             ${role && !home.matching.length ? '<p class="fjord-caption">No resident currently matches this specialization. Changing a specialization keeps every resident’s occupation.</p>' : ''}
             <p>Upkeep: <strong>${maintenance}</strong></p>
             ${home.debtWinters ? `<p class="fjord-risk">Maintenance debt: ${home.debtWinters}/${state.mechanics!.config.collapseDebtWinters} years before collapse.</p>` : ''}
@@ -262,6 +264,7 @@ export class FjordInterface {
                     <div class="fjord-actions">${home && !house ? button('build', `Build house · ${state.mechanics!.config.houseCost} Materials`, 'home',
                         this.owner.availability({ type: 'BuildHouse', householdId: home.id }).allowed ? '' : 'disabled title="Insufficient Materials or household unavailable"') : ''}
                     ${home ? button('work-menu', 'Manage work', 'work') : ''}
+                    ${this.hooks.fortifications ? button('fortifications', 'Fortifications', 'wood') : ''}
                     ${home?.memberIds.some(id => craftingOccupation(state.personas[id].occupation)) || buildingId && craftingOccupation(state.buildings[buildingId]?.specialization ?? null) ? button('smithery', 'Crafting & equipment', 'work') : ''}</div>
                     ${isMobileLayout() ? button(this.expanded ? 'collapse-card' : 'expand-card',
                         this.expanded ? 'Show less' : house ? 'Specialization & upgrades' : 'Household details',
@@ -278,6 +281,7 @@ export class FjordInterface {
                     ${['cattle', 'campfire', 'longship'].includes(selection.kind) ? legacy() :
                         `<details data-legacy-management data-view-key="advanced:${esc(key)}"><summary>More management</summary>${this.advanced ? legacy() : ''}</details>`}
                     ${selection.kind === 'longship' && state.trade ? button('merchant', state.trade.visit ? 'Visiting merchant · View offers' : 'Trade at the shore', 'ship') : ''}
+                    ${selection.kind === 'campfire' && this.hooks.fortifications ? button('fortifications', 'Fortifications', 'wood') : ''}
                     ${selection.kind === 'campfire' ? renderCommunityHearth(state,
                         this.hooks.hearthUpgrade?.() ?? {}, Boolean(this.hooks.focusHearth)) +
                         renderGatheringCard(state, !!this.hooks.report, this.gatheringChoice) : ''}</div>`;
@@ -408,7 +412,7 @@ export class FjordInterface {
                 `<div class="fjord-card-body"><p>Level ${homeLevel(home.upgradeLevel)} · +${home.bonusBps / 100}% matching-work bonus · ${home.upkeep} Materials/year when occupied.</p>
                 <div class="fjord-choice-grid">${[null, ...occupationIds].map(role => {
                     const matching = home.residents.filter(id => role !== null && state.personas[id].occupation === role);
-                    return button('choose-specialization', `${role ? esc(workLabel(role)) : 'Unspecialized'}<small>${role ? matching.length + ' matching residents · no Materials cost' + (state.mechanics!.config.occupations[role]!.resource === null && !craftingOccupation(role) ? ' · no production output' : '') : 'No workplace bonus · level and upkeep kept'}</small>`,
+                    return button('choose-specialization', `${role ? esc(workLabel(role)) : 'Unspecialized'}<small>${role ? matching.length + ' matching residents · no Materials cost' + (role === 'boatbuilder' ? ' · fortification work' : state.mechanics!.config.occupations[role]!.resource === null && !craftingOccupation(role) ? ' · no production output' : '') : 'No workplace bonus · level and upkeep kept'}</small>`,
                         role ? occupationIcon(role) : 'home', `data-role="${role ?? ''}" aria-pressed="${home.building.specialization === role}"`);
                 }).join('')}</div>${button('cancel-task', 'Back', 'close')}</div>`;
         }
@@ -469,6 +473,9 @@ export class FjordInterface {
             this.panelEpoch === actionEpoch && this.panelWorld === actionWorld &&
             (inPanel || inWorkspace);
         switch (action) {
+            case 'fortifications':
+                if (activeControl) { this.closeSelection(); this.hooks.fortifications?.(); }
+                return true;
             case 'merchant': this.hooks.trade?.(); return true;
             case 'camera-home': this.close(false); this.hooks.home?.(); return true;
             case 'expand-card': this.expanded = true; break;

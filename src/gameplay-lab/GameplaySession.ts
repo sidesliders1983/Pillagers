@@ -1,3 +1,5 @@
+import { fortificationContext, inspectPalisadePlacement } from '../simulation/Fortifications';
+import { palisadeKit, palisadePoint, type PalisadeLine } from '../fortifications/PalisadeKit';
 import { assertLivestockWorld } from '../simulation/LivestockPresence';
 import { assertMiningWorld } from '../simulation/Mining';
 import type { TradeConfig } from '../simulation/VisitingMerchants';
@@ -32,11 +34,13 @@ export class GameplaySession {
     private physicalShips?: () => PhysicalExpeditionContext['longshipOrigins'];
     private physicalResidents?: () => PresenceSite[];
     private physicalLivestock?: () => PhysicalExpeditionContext['livestockPositionsByClan'];
+    private palisadePaths?: PhysicalExpeditionContext['palisadePaths'];
     bindPhysicalWorld(world: PhysicalExpeditionContext['world'], worldId: string,
         exclusions?: () => PhysicalExpeditionContext['exclusions'],
         ships?: () => PhysicalExpeditionContext['longshipOrigins'],
         residents?: () => PresenceSite[],
-        livestock?: () => PhysicalExpeditionContext['livestockPositionsByClan']): void {
+        livestock?: () => PhysicalExpeditionContext['livestockPositionsByClan'],
+        palisadePaths?: PhysicalExpeditionContext['palisadePaths']): void {
         const fullWorld = world as WorldBlueprint;
         const context = { world, worldId, ...(fullWorld.config && fullWorld.coast && fullWorld.biomes && fullWorld.placementPlan ? { wildlifeWorld: fullWorld } : {}) };
         assertMiningWorld(this.state, world, worldId);
@@ -44,6 +48,8 @@ export class GameplaySession {
         assertWildlifeWorld(this.state, context);
         assertTerritorialWorld(this.state, context);
         assertLivestockWorld(this.state, context);
+        this.palisadePaths = palisadePaths;
+        if (this.state.fortifications && this.state.fortifications.worldId !== worldId) throw new Error('The saved fortifications belong to another island.');
         this.physicalWorld = context;
         this.physicalExclusions = exclusions;
         this.physicalShips = ships;
@@ -51,10 +57,33 @@ export class GameplaySession {
         this.physicalLivestock = livestock;
     }
     private physicalContext(adoptingLivestock = false) {
-        return this.physicalWorld && { ...this.physicalWorld, exclusions: this.physicalExclusions?.(),
+        return this.physicalWorld && { ...this.physicalWorld, palisadePaths: this.palisadePaths, exclusions: this.physicalExclusions?.(),
             longshipOrigins: this.physicalShips?.(),
             livestockPositionsByClan: adoptingLivestock || this.state.world?.territory
                 ? this.physicalLivestock?.() : undefined };
+    }
+    private accessContext() {
+        return fortificationContext(this.state, this.physicalContext());
+    }
+    palisadeOffer(line: PalisadeLine, worker: string) {
+        const context = this.accessContext();
+        if (!context) throw new Error('The physical settlement is still loading.');
+        return inspectPalisadePlacement(this.state, this.state, line, worker, context);
+    }
+    suggestPalisade(line: PalisadeLine, worker: string): PalisadeLine {
+        const c = this.accessContext(), site = this.state.residentPresence?.site;
+        if (!c || !site) throw new Error('The physical settlement is still loading.');
+        const nav = c.world.navigation, span = line.modules.reduce((n, k) => n + palisadeKit.span[k], 0);
+        // Keep the doorway over a navigation vertex when suggesting a site.
+        for (const radius of [16, 24, 32, 48, 64]) for (let bearing = 0; bearing < 8; bearing++) {
+            const middle = palisadePoint(site.center, bearing * Math.PI / 4, radius);
+            const grid = { x: nav.bounds.minX + Math.round((middle.x - nav.bounds.minX) / nav.spacing) * nav.spacing,
+                z: nav.bounds.minZ + Math.round((middle.z - nav.bounds.minZ) / nav.spacing) * nav.spacing };
+            const candidate = { ...line, start: palisadePoint(grid, line.heading * Math.PI / 4, -span / 2) };
+            try { inspectPalisadePlacement(this.state, this.state, candidate, worker, c); return candidate; }
+            catch { /* The adjacent bearing may have a clear footprint. */ }
+        }
+        throw new Error('No clear site found nearby. Choose the first post on the ground or rotate the line.');
     }
     initializeTerritory(): void {
         const context = this.physicalContext(true);
@@ -65,20 +94,20 @@ export class GameplaySession {
         this.invalidateRead();
     }
     boardLongshipOffer(groupId: string, shipId: string, origins?: Record<string, { x: number; z: number }>) {
-        return boardLongshipOffer(this.state, groupId, shipId, this.physicalContext(), origins);
+        return boardLongshipOffer(this.state, groupId, shipId, this.accessContext(), origins);
     }
     disembarkLongshipOffer(groupId: string) {
-        return disembarkLongshipOffer(this.state, groupId, this.physicalContext());
+        return disembarkLongshipOffer(this.state, groupId, this.accessContext());
     }
     longshipFoodOffer(groupId: string) {
-        return longshipFoodOffer(this.state, groupId, this.physicalContext());
+        return longshipFoodOffer(this.state, groupId, this.accessContext());
     }
     startExpeditionOffer(groupId: string, testFoodPerMember?: number) {
-        return startExpeditionOffer(this.state, groupId, this.physicalContext(), testFoodPerMember);
+        return startExpeditionOffer(this.state, groupId, this.accessContext(), testFoodPerMember);
     }
     islandMissionOffer(groupId: string, target: IslandTarget, type: MissionType,
         priorities: Cargo[] = [], origins?: Record<string, { x: number; z: number }>) {
-        return islandMissionOffer(this.state, groupId, target, type, priorities, this.physicalContext(), origins);
+        return islandMissionOffer(this.state, groupId, target, type, priorities, this.accessContext(), origins);
     }
     gatheringOffer(occasion: CulturalOccasion = 'storytelling_music', sourceEventId?: string) {
         return gatheringOffer(this.state, occasion, sourceEventId);
@@ -89,7 +118,7 @@ export class GameplaySession {
         return this.expeditionMode ? 10 * this.state.ticksPerWinter / 1000 : this.minutesPerWinter;
     }
     exploreOffer(groupId: string, target: { x: number; z: number }, origins?: Record<string, { x: number; z: number }>) {
-        return exploreOffer(this.state, groupId, target, this.physicalContext(), origins);
+        return exploreOffer(this.state, groupId, target, this.accessContext(), origins);
     }
     private canonicalRevision = 0;
     private readState?: Readonly<SimulationState>;
@@ -217,7 +246,7 @@ export class GameplaySession {
         const allowed = new Set([
             'BuildHouse', 'AssignOccupation', 'SpecializeBuilding', 'AssignCattle', 'AssignMiner', 'RecallMiner', 'BuildMine',
             'AssignLivestock', 'UpgradeBuilding', 'SetSmitheryTarget', 'SponsorGathering', 'BarterWithMerchant',
-            'UpgradeCommunityHearth'
+            'UpgradeCommunityHearth', 'CommissionPalisade', 'CancelPalisade', 'SetPalisadeGate', 'AssignPalisadeCarpenter'
         ]);
         if (commands.length > 64 || commands.some(command => !allowed.has(command.type))) {
             throw new Error('This task contains unsupported management commands.');

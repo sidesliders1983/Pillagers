@@ -85,11 +85,15 @@ export function occupationAptitude(state:SimulationState,id:string,role:Occupati
     if(!state.mechanics||!Object.hasOwn(state.personas,id)||!availableOccupationIds(state).includes(role))throw new Error('Unknown persona/occupation');
     return aptitude(state.personas[id].dna.traits,state.mechanics.config.occupations[role]!);
 }
-export function inspectWork(state:SimulationState,id:string) {
+export function carpenterJob(state: SimulationState, id: string) {
+    return state.fortifications?.projects.find(p => p.status === 'building' && p.workerId === id);
+}
+export function inspectWork(state:SimulationState,id:string, fortificationWork = false) {
     const person=state.personas[id];if(!person||!state.mechanics)throw new Error('Gameplay persona required');
     const config=state.mechanics.config,role=person.occupation;
     const craft = craftingOffer(state, role);
-    const reason=person.deathWinter!==null?'deceased':personaAway(state,id)?'expedition':territorialDuty(state,id)?'territorial-duty':isProvidingCare(state,id)?'childcare':personaAge(state,id)<config.workAge?'underage':presenceIndoors(state,id)?'awaiting-exterior':role===null?'unassigned':role==='miner'?miningWorkReason(state,id):miningBusy(state,id)?'returning-from-mine':config.occupations[role]!.resource===null?craft.reason:null;
+    const carpentry = role === 'boatbuilder' && (fortificationWork || !!carpenterJob(state, id));
+    const reason=person.deathWinter!==null?'deceased':personaAway(state,id)?'expedition':territorialDuty(state,id)?'territorial-duty':isProvidingCare(state,id)?'childcare':personaAge(state,id)<config.workAge?'underage':presenceIndoors(state,id)?'awaiting-exterior':role===null?'unassigned':role==='miner'?miningWorkReason(state,id):miningBusy(state,id)?'returning-from-mine':config.occupations[role]!.resource===null && !carpentry?craft.reason:null;
     if(role===null)return {aptitudeBps:0,productivityBps:0,unitsPerWinter:0,resource:null,progress:0,reason};
     const job=config.occupations[role]!;
         let efficiency=aptitude(person.dna.traits,job);
@@ -105,13 +109,13 @@ export function inspectWork(state:SimulationState,id:string) {
     const control=state.mechanics!.people[id];
         if(simulationTick(state)<control.switchedUntilTick)efficiency=Math.floor(efficiency*config.switchProductivityBps/10000);
 
-    if (job.resource !== null) {
+    if (job.resource !== null && !carpentry) {
         const production = weatherProductionModifiers(state);
         const modifier = job.resource === 'food' ? production.foodProductionBps : production.materialsProductionBps;
         efficiency = Math.floor(efficiency * modifier / 10000);
     }
     if (role === 'miner') efficiency = Math.floor(efficiency * miningProductionBps(state, id) / 10000);
-    return {aptitudeBps:aptitude(person.dna.traits,job),productivityBps:reason===null?efficiency:0,unitsPerWinter:role==='miner'?state.mining!.policy.unitsPerYear:job.resource===null?craft.unitsPerWinter:job.unitsPerWinter,resource:job.resource,progress:person.workProgress/config.workPerUnit,reason};
+    return {aptitudeBps:aptitude(person.dna.traits,job),productivityBps:reason===null?efficiency:0,unitsPerWinter:carpentry?0:role==='miner'?state.mining!.policy.unitsPerYear:job.resource===null?craft.unitsPerWinter:job.unitsPerWinter,resource:carpentry?null:job.resource,progress:person.workProgress/config.workPerUnit,reason};
 }
 export function inspectBuilding(state:SimulationState,id:string) {
     const building=state.buildings[id],info=state.mechanics?.buildings[id];if(!building||!info)throw new Error('Unknown gameplay building');
@@ -136,6 +140,7 @@ export function stepMechanicsTick(state:SimulationState):void {
         const care=state.mechanics!.people[id];
         if(care.childcareUntilTick!==undefined&&care.childcareUntilWinter===nextWinter&&care.childcareUntilTick===nextTick)careExpires=true;
         if(personaAway(state,id) || isProvidingCare(state,id) || person.deathWinter!==null || role===null || personaAge(state,id)<config.workAge)continue;
+        if (role === 'boatbuilder' && carpenterJob(state, id)) continue;
         const work=inspectWork(state,id),job=config.occupations[role]!;
         if (job.resource === null) {
             if (state.smithery && craftingOccupation(role)) {

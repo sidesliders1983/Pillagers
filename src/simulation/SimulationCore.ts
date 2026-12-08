@@ -1,5 +1,6 @@
 import { bindLivestockPresence, reconcileLivestockPresence, validateLivestockPresence, assertLivestockWorld,
     type LivestockPresenceState } from './LivestockPresence';
+import { fortificationContext, issueFortification, stepFortifications, validateFortifications, type FortificationCommand, type FortificationState } from './Fortifications';
 import { stepOnSiteEncounters, validateOnSiteEncounters } from './OnSiteEncounters';
 import { validateCustody, type CustodyState } from './TransitCargo';
 import { bindTerritorialAwareness, stepTerritorialAwareness, reconcileTerritorialAwareness,
@@ -91,6 +92,7 @@ export type Persona = {
 };
 export type SimulationEvent = {id: string; time: GameTime; type: string; personaId?: string; details?: Record<string, unknown>};
 export type SimulationState = {
+    fortifications?: FortificationState;
     custody?: CustodyState;
     livestockPresence?: LivestockPresenceState;
     residentPresence?: ResidentPresenceState;
@@ -246,7 +248,7 @@ export function createSettlement(seed:number, overrides:Partial<PrototypeConfig>
     }
     initializeSocial(state,socialOverrides);validateState(state); return state;
 }
-export type SimulationCommand = { type: 'EnableTerritorialAwareness' } | CommunityHearthCommand | MiningCommand | {type: 'UseSeasonalWeatherProduction'} | {type: 'UseCulturalOccasions'} | MerchantCommand | CultureCommand | SmitheryCommand | LongshipCommand | IslandMissionCommand | SpatialExpeditionCommand | CampfireCommand | ExpeditionCommand | LandingCommand | MechanicsCommand | {type: 'AdvanceTicks'; ticks: number} | {type: 'AdvanceWinter'} | {type: 'AssignOccupation'; personaId: string; occupation: Occupation | null};
+export type SimulationCommand = { type: 'EnableTerritorialAwareness' } | FortificationCommand | CommunityHearthCommand | MiningCommand | {type: 'UseSeasonalWeatherProduction'} | {type: 'UseCulturalOccasions'} | MerchantCommand | CultureCommand | SmitheryCommand | LongshipCommand | IslandMissionCommand | SpatialExpeditionCommand | CampfireCommand | ExpeditionCommand | LandingCommand | MechanicsCommand | {type: 'AdvanceTicks'; ticks: number} | {type: 'AdvanceWinter'} | {type: 'AssignOccupation'; personaId: string; occupation: Occupation | null};
 function integer(value: number, label: string) {
     if (!Number.isSafeInteger(value) || value < 0) throw new Error(`${label} must be a nonnegative safe integer`);
 }
@@ -256,6 +258,15 @@ function emit(state: SimulationState, type: string, personaId?: string, details?
 }
 export function applyCommand(input: SimulationState, command: SimulationCommand, context?: PhysicalExpeditionContext): SimulationState {
     validateState(input);
+    const baseContext = context;
+    context = fortificationContext(input, baseContext);
+    if (command.type === 'CommissionPalisade' || command.type === 'CancelPalisade' ||
+        command.type === 'AssignPalisadeCarpenter' || command.type === 'SetPalisadeGate') {
+        const state = structuredClone(input);
+        issueFortification(state, state, command, context);
+        validateState(state);
+        return state;
+    }
     if (command.type === 'EnableTerritorialAwareness') return initializeTerritorialAwareness(input, context);
     if (command.type === 'UseCulturalOccasions') {
         const state = structuredClone(input);
@@ -364,8 +375,16 @@ export function applyCommand(input: SimulationState, command: SimulationCommand,
         requireMiningAdvance(state, context);
         requireSpatialAdvance(state, context);
         assertWildlifeWorld(state, context);
+        const rival = state.world?.island && state.world.targetClans[state.world.island.clanId];
+        const builders = [state, ...(rival ? [rival] : [])].filter(clan => clan.fortifications);
+        if (builders.some(clan => clan.fortifications!.worldId !== baseContext?.worldId))
+            throw new Error('Fortifications need their saved physical island.');
         for (let index = 0; index < ticks; index++) {
             stepMechanicsTick(state);
+            for (const clan of builders) {
+                stepFortifications(state, clan, fortificationContext(state, baseContext)!);
+            }
+            if (builders.length) context = fortificationContext(state, baseContext);
             reconcileLivestockPresence(state, context);
             stepMining(state);
             const missions = stepSpatialExpeditions(state, context);
@@ -424,6 +443,7 @@ function validateState(state: SimulationState): void {
     integer(state.stocks.food, 'Food'); integer(state.stocks.materials, 'Materials');
     validateSpecialistStocks(state);
     validateMining(state);
+    validateFortifications(state);
     validateSmithery(state);
     validateWildlife(state);
     if (!state.clan.id || !state.clan.name || !Array.isArray(state.events)) throw new Error('Invalid clan/events');
@@ -483,6 +503,7 @@ function validateState(state: SimulationState): void {
     let wildlifeSequence = 0;
     const wildlifeFirsts = new Map<string, string>();
     state.events.forEach((event, index) => {
+        if (!state.fortifications && event.type?.startsWith('Palisade')) throw new Error('Missing saved fortification projects.');
         if (isCommunityHearthEvent(event) || (state.communityHearth !== undefined &&
             ['CampfireFuelConsumed', 'CampfireChanged'].includes(event.type))) hearthEvents.push(event);
         if (['MerchantArrived', 'MerchantDeparted', 'MerchantBartered'].includes(event.type)) merchantEvents.push(event);

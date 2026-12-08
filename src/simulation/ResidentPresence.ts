@@ -187,7 +187,9 @@ export function validateResidentPresence(state: SimulationState) {
 /** Reuse the island's saved dry-land solver for every local movement. */
 export function setPresenceRoute(actor: ResidentPresence, target: Point2, context: PhysicalExpeditionContext) {
     try {
-        const plan = planRoute(context, target, actor.position, true,
+        const blocks = context.blocksPassage;
+        const clearance = blocks ? { ...context, blocksPassage: (a: Point2, b: Point2) => blocks(a, b, residentMovementConfig.radius) } : context;
+        const plan = planRoute(clearance, target, actor.position, true,
             { strictNavigation: true, allowTargetAdjustment: false });
         if (plan.adjusted || !samePoint(plan.route[0], actor.position) || !residentRouteSupported(context, plan.route)) return false;
         actor.route = plan.route.map(p => ({ ...p }));
@@ -359,7 +361,9 @@ export function advanceResidentPresence(state: SimulationState, context: Physica
             if (samePoint(actor.position, actor.home) || !setPresenceRoute(actor, actor.home, context))
                 actor.mode = 'local';
         }
-        if (actor.mode === 'local' && actor.travelled >= actor.distance && policy.ambientRadius > 0) {
+        const atWork = state.personas[id].occupation === 'boatbuilder' &&
+            state.fortifications?.projects.some(project => project.status === 'building' && project.workerId === id);
+        if (!atWork && actor.mode === 'local' && actor.travelled >= actor.distance && policy.ambientRadius > 0) {
             let hash = 0;
             for (const letter of id) hash = (Math.imul(hash, 31) + letter.charCodeAt(0)) >>> 0;
             if ((tick(state) + hash % policy.ambientInterval) % policy.ambientInterval === 0) {
@@ -407,6 +411,7 @@ function bodyDistance(first: Point2, last: Point2, other: Point2) {
 function movingPresenceClear(state: SimulationState, id: string, next: Point2,
     context: PhysicalExpeditionContext, visitors: readonly Point2[]) {
     const actor = state.residentPresence!.residents[id];
+    if (context.blocksPassage?.(actor.position, next, residentMovementConfig.radius)) return false;
     const others = Object.entries(state.residentPresence!.residents)
         .filter(([otherId, other]) => otherId !== id && residentAtHome(state, otherId) &&
             personaAge(state, otherId) >= 5 && !isProvidingCare(state, otherId) && !presenceIndoors(state, otherId) &&
@@ -428,7 +433,8 @@ function movingPresenceClear(state: SimulationState, id: string, next: Point2,
 
 
 
-/** The same immutable dry/nav predicate gates new plans and restored source routes. */
+/** Route history belongs to its immutable island. A later gate change only affects
+ * the upcoming motion checked by movingPresenceClear and newly confirmed plans. */
 function residentRouteSupported(context: PhysicalExpeditionContext, route: readonly Point2[]) {
     const world = context.world, nav = world.navigation, bounds = world.terrain.bounds;
     const surface = createBlueprintSurface(world);

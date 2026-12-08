@@ -31,7 +31,7 @@ function housingReference(
     const reference = named as Facts;
     return reference.id === id && str(reference, 'name') ? reference.name as string : fallback;
 }
-const occupationLabels:Record<string,string>={farmer:'farmer',herder:'herder',fisher:'fisher',hunter:'hunter',woodworker:'woodworker',smith:'smith',textileWorker:'textile worker',boatbuilder:'boatbuilder',trader:'trader',leatherAndJewelleryMaker:'leather and jewellery maker'};
+const occupationLabels:Record<string,string>={farmer:'farmer',herder:'herder',fisher:'fisher',hunter:'hunter',woodworker:'woodworker',smith:'smith',textileWorker:'textile worker',boatbuilder:'carpenter',trader:'trader',leatherAndJewelleryMaker:'leather and jewellery maker'};
 export function occupationLabel(id: string | null): string {
     return id ? occupationLabels[id] ?? 'Occupation not recorded' : 'No occupation';
 }

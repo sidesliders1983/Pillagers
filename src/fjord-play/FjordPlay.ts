@@ -1,3 +1,4 @@
+import { PalisadePanel } from './PalisadePanel';
 import { MiningPanel } from './MiningPanel';
 import { MerchantPanel } from './MerchantPanel';
 import './merchant.css';
@@ -386,6 +387,7 @@ export class FjordPlay {
         let desktopUI: FjordInterface | undefined;
         let merchantPanel: MerchantPanel | undefined;
         let miningPanel: MiningPanel | undefined;
+        let palisadePanel: PalisadePanel | undefined;
         let renderedWildlifeAttention = '';
         const refreshUI = () => {
             entry.audioControls?.refresh();
@@ -474,6 +476,7 @@ export class FjordPlay {
             updateManagementAvailability(panel, this.shared);
             merchantPanel?.refresh();
             miningPanel?.refresh();
+            palisadePanel?.refresh();
             firstSteps?.update(Boolean(this.loading));
             highlight();
             const selected = this.campaign.selection;
@@ -808,6 +811,15 @@ export class FjordPlay {
                     return commands;
                 }, resolve, reject));
             }, () => this.session.personalHistoryEpoch));
+        palisadePanel = this.ownStartup(new PalisadePanel(document.querySelector<HTMLElement>('#fjord-play')!, this.session,
+            preview => { void presentation?.previewPalisade(preview).catch(error => say(String(error))); },
+            point => presentation?.controller.focusAt(point), commands => {
+                const epoch = this.session.personalHistoryEpoch;
+                return new Promise<void>((resolve, reject) => commitManagement(() => {
+                    if (epoch !== this.session.personalHistoryEpoch) throw new Error('The campaign changed. Review the current settlement.');
+                    return commands;
+                }, resolve, reject));
+            }));
         const openMerchant = () => {
             if (document.querySelector<HTMLElement>('#clan-book-reader')?.hidden === false) bookReader.close();
             document.querySelector<HTMLDetailsElement>('#fjord-menu')!.open = false;
@@ -815,7 +827,7 @@ export class FjordPlay {
             desktopUI?.close(false);
             merchantPanel?.open();
         };
-        desktopUI = new FjordInterface(this.shared, { select, refresh, notify: say,
+        desktopUI = new FjordInterface(this.shared, { select, refresh, notify: say, fortifications: () => palisadePanel?.open(),
             inspected: (kind, id) => firstSteps?.inspected(kind, id),
             navigated: (kind, id, entityKind) => journeyNavigated(kind, id, entityKind),
             renderPortrait: input => presentation?.portrait(input) ?? Promise.resolve(undefined),
@@ -1158,11 +1170,16 @@ export class FjordPlay {
             // Destination mode retains its crosshair. Ordinary hover uses the same
             // known, visible targets and exact mouse hit tests as an actual click.
             if (expeditions?.targeting || islandMissions?.targeting) return false;
-            return !!(presentation!.pickMerchant(x, y) || presentation!.pickMine(x, y) ||
+            return !!(presentation!.pickPalisade(x, y) || presentation!.pickMerchant(x, y) || presentation!.pickMine(x, y) ||
                 presentation!.pick(x, y, 'mouse') ||
                 islandMarkers.pick(camera, x, y, canvas.getBoundingClientRect()));
         });
         controller.setSelectionHandler((x, y, pointerType) => {
+            if (palisadePanel?.targeting) {
+                const point = presentation!.groundPoint(x, y);
+                if (point) palisadePanel.choose(point);
+                return true;
+            }
             if (expeditions?.targeting || islandMissions?.targeting) {
                 const picked = expeditions?.targeting && !expeditions.sailing
                     ? presentation!.pick(x, y, pointerType, 'longship') : null;
@@ -1175,6 +1192,8 @@ export class FjordPlay {
                 }
                 return true;
             }
+            const section = presentation!.pickPalisade(x, y);
+            if (section) { palisadePanel?.open(section.projectId, section.segmentId); return true; }
             if (presentation!.pickMerchant(x, y, pointerType)) {
                 openMerchant();
                 return true;

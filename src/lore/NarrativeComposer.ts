@@ -214,7 +214,7 @@ export function composeChapter(
 const roleLabels: Record<string, string> = {
     farmer: 'farmer', herder: 'herder', fisher: 'fisher', hunter: 'hunter',
     woodworker: 'woodworker', smith: 'smith', textileWorker: 'textile worker',
-    boatbuilder: 'boatbuilder', trader: 'trader',
+    boatbuilder: 'carpenter', trader: 'trader',
     leatherAndJewelleryMaker: 'leather and jewellery maker',
 };
 function namesList(names: string[]): string {
