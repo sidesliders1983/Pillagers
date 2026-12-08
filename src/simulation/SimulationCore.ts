@@ -1,3 +1,7 @@
+import { physicalRival } from './FortificationSite';
+import { rivalDefencePolicy } from './RivalDefencePolicy';
+import { stepRivalDefence, validateRivalDefence, type RivalDefenceState } from './RivalDefence';
+import { RouteBudgetDeferred } from '../world-generation/LandRoutes';
 import { bindLivestockPresence, reconcileLivestockPresence, validateLivestockPresence, assertLivestockWorld,
     type LivestockPresenceState } from './LivestockPresence';
 import { fortificationContext, issueFortification, stepFortifications, validateFortifications, type FortificationCommand, type FortificationState } from './Fortifications';
@@ -24,7 +28,7 @@ import {
 import { applySmitheryCommand, validateSmithery, type SmitheryState, type SmitheryCommand } from './Smithery';
 import { seededRandom } from '../characters/seededRandom';
 import { assertIslandClanWorld, type IslandClanLandscape } from './IslandClans';
-import { applySpatialCommand, stepSpatialExpeditions, requireSpatialAdvance, validateSpatialExpeditions } from './SpatialExpeditions';
+import { applySpatialCommand, canonicalDiscoveryObservers, stepSpatialExpeditions, requireSpatialAdvance, validateSpatialExpeditions } from './SpatialExpeditions';
 import { applyLongshipCommand, type LongshipCommand } from './LongshipTransport';
 import type { PhysicalExpeditionContext, SpatialExpeditionCommand } from './SpatialExpeditions';
 export { exploreOffer, startExpeditionOffer, inspectSpatialExpeditions } from './SpatialExpeditions';
@@ -74,7 +78,7 @@ export type CampaignLivestockRules = {
     targetClans?: Record<string, LivestockRules>;
 };
 export {canPartner} from './FamilyMechanics';
-import {availableOccupationIds,initializeMechanics, stepMechanicsTick, isMechanicsCommand, applyMechanicsCommand, recordOccupationChange, validateMechanics, migrateMechanics} from './Mechanics';
+import {availableOccupationIds,initializeMechanics, stepMechanicsTick, isMechanicsCommand, applyMechanicsCommand, assignClanOccupation, validateMechanics, migrateMechanics} from './Mechanics';
 import type {MechanicsState, PrototypeConfig, MechanicsCommand} from './Mechanics';
 import {personaAge} from './PersonaAge';
 export {personaAge} from './PersonaAge';
@@ -93,6 +97,7 @@ export type Persona = {
 export type SimulationEvent = {id: string; time: GameTime; type: string; personaId?: string; details?: Record<string, unknown>};
 export type SimulationState = {
     fortifications?: FortificationState;
+    rivalDefence?: RivalDefenceState;
     custody?: CustodyState;
     livestockPresence?: LivestockPresenceState;
     residentPresence?: ResidentPresenceState;
@@ -178,8 +183,7 @@ export function initializePhysicalDiscovery(input: SimulationState,
         return structuredClone(input);
     }
     const state = structuredClone(input);
-    const observers = [{ id: 'founding-settlement', kind: 'settlement' as const, ...world.settlement.center }];
-    if (world.settlement.harbor) observers.push({ id: 'founding-landing', kind: 'settlement', ...world.settlement.harbor });
+    const observers = canonicalDiscoveryObservers(state, world);
     state.discovery = createClanDiscovery(world, worldId, state.clan.id, observers,
         state.time.winter * state.ticksPerWinter + state.time.tick);
     validateState(state);
@@ -345,20 +349,9 @@ export function applyCommand(input: SimulationState, command: SimulationCommand,
     if(isLandingCommand(command)){const state=structuredClone(input);applyLandingCommand(state,command as LandingCommand);reconcileFarmyards(state,farmyards(input).map(f=>f.id));reconcileTerritorialAwareness(state); validateState(state);return state;}
     if(isMechanicsCommand(command)){const state=structuredClone(input);applyMechanicsCommand(state,command as MechanicsCommand);reconcileFarmyards(state,farmyards(input).map(f=>f.id));reconcileTerritorialAwareness(state); validateState(state);return state;}
     if (command.type === 'AssignOccupation') {
-        const occupations = availableOccupationIds(input);
-        if(personaAway(input,command.personaId))throw new Error('Persona away on expedition');
-        const person = input.personas[command.personaId];
-        if (!person || person.deathWinter !== null) throw new Error('Persona must be alive');
-        if (input.mechanics && command.occupation!==null && personaAge(input,person.id)<input.mechanics.config.workAge)throw new Error('Persona below work age');
-        if (command.occupation !== null && !occupations.includes(command.occupation)) throw new Error('Unknown occupation');
-        const state = structuredClone(input), target = state.personas[command.personaId];
-        recordOccupationChange(state,target.id,command.occupation);
-        if (target.occupation === command.occupation) return state;
-        const active = target.occupationHistory.at(-1);
-        if (active && active.endedAt === null) active.endedAt = {...state.time};
-        target.occupation = command.occupation;
-        if (command.occupation !== null) target.occupationHistory.push({occupation: command.occupation, startedAt: {...state.time}, endedAt: null});
-        emit(state, 'OccupationAssigned', target.id, {occupation: command.occupation, name: target.name, age: personaAge(state, target.id)});
+        const state = structuredClone(input);
+        assignClanOccupation(state, command.personaId, command.occupation, true);
+        if (input.personas[command.personaId].occupation === command.occupation) return state;
         reconcileFarmyards(state,farmyards(input).map(f=>f.id));reconcileTerritorialAwareness(state); validateState(state);
         return state;
     }
@@ -375,16 +368,23 @@ export function applyCommand(input: SimulationState, command: SimulationCommand,
         requireMiningAdvance(state, context);
         requireSpatialAdvance(state, context);
         assertWildlifeWorld(state, context);
-        const rival = state.world?.island && state.world.targetClans[state.world.island.clanId];
-        const builders = [state, ...(rival ? [rival] : [])].filter(clan => clan.fortifications);
-        if (builders.some(clan => clan.fortifications!.worldId !== baseContext?.worldId))
+        for (const clan of [state, physicalRival(state)]) if (clan?.fortifications && clan.fortifications.worldId !== baseContext?.worldId)
             throw new Error('Fortifications need their saved physical island.');
         for (let index = 0; index < ticks; index++) {
+            const before = physicalRival(state), rootOffset = state.events.length, clanOffset = before?.events.length ?? 0;
+            const active = before?.fortifications?.projects.find(p => p.status === 'building');
+            const previousWork = active?.progress;
+            const budget = { limit: before?.rivalDefence?.policy.routeLimit ?? rivalDefencePolicy.routeLimit, expanded: 0, candidates: 0, attempts: 0, forecasts: 0 };
+            let deferred = false;
             stepMechanicsTick(state);
-            for (const clan of builders) {
-                stepFortifications(state, clan, fortificationContext(state, baseContext)!);
+            for (const clan of [state, physicalRival(state)]) {
+                if (!clan?.fortifications) continue;
+                if (!baseContext || clan.fortifications.worldId !== baseContext.worldId) throw new Error('Fortifications need their saved physical island.');
+                const construction = clan === state ? baseContext : { ...baseContext, navigationBudget: budget };
+                try { stepFortifications(state,clan,fortificationContext(state,construction)!); }
+                catch (error) { if (!(error instanceof RouteBudgetDeferred)) throw error; deferred = true; }
             }
-            if (builders.length) context = fortificationContext(state, baseContext);
+            context = fortificationContext(state, baseContext);
             reconcileLivestockPresence(state, context);
             stepMining(state);
             const missions = stepSpatialExpeditions(state, context);
@@ -392,6 +392,11 @@ export function applyCommand(input: SimulationState, command: SimulationCommand,
             stepOnSiteEncounters(state, context);
             reconcileLivestockPresence(state, context);
             stepWildlifeSightings(state, context, missions);
+            if (baseContext && state.world?.territory) {
+                stepRivalDefence(state,baseContext,budget,rootOffset,clanOffset,active?.progress !== previousWork,deferred);
+                baseContext.reportDefenceWork?.({ ...budget });
+                context = fortificationContext(state,baseContext);
+            }
         }
         reconcileTerritorialAwareness(state); validateState(state);
         return state;
@@ -427,7 +432,7 @@ export function reconstructState(serialized: string): SimulationState {
     validateState(state); return state;
 }
 
-function validateState(state: SimulationState): void {
+function validateState(state: SimulationState, parent?: SimulationState): void {
     if (!state || state.schemaVersion !== 1) throw new Error('Unsupported simulation save');
     validateLivestockPresence(state);
     integer(state.seed, 'Seed'); integer(state.rngState, 'RNG state');
@@ -499,10 +504,15 @@ function validateState(state: SimulationState): void {
     const hearthEvents: SimulationEvent[] = [];
     const culturalEvents: SimulationEvent[] = [];
     const merchantEvents: SimulationEvent[] = [];
+    let defenceAdoption: SimulationEvent | undefined;
     let previousEventTime = 0;
     let wildlifeSequence = 0;
     const wildlifeFirsts = new Map<string, string>();
     state.events.forEach((event, index) => {
+        if (event.type === 'RivalDefenceAdopted') {
+            if (defenceAdoption) throw new Error('Duplicate saved rival defence adoption.');
+            defenceAdoption = event;
+        }
         if (!state.fortifications && event.type?.startsWith('Palisade')) throw new Error('Missing saved fortification projects.');
         if (isCommunityHearthEvent(event) || (state.communityHearth !== undefined &&
             ['CampfireFuelConsumed', 'CampfireChanged'].includes(event.type))) hearthEvents.push(event);
@@ -527,6 +537,7 @@ function validateState(state: SimulationState): void {
         integer(event.time.winter, 'Event Winter'); integer(event.time.tick, 'Event tick');
         if (event.time.tick >= ticksPerWinter || event.time.winter < 800 || event.time.winter > state.time.winter || (event.time.winter === state.time.winter && event.time.tick > state.time.tick)) throw new Error('Invalid event time');
     });
+    validateRivalDefence(state, parent, defenceAdoption);
     if (state.wildlife && (state.wildlife.nextEncounter !== wildlifeSequence + 1 ||
         Object.keys(state.wildlife.firstDiscoveries).length !== wildlifeFirsts.size ||
         [...wildlifeFirsts].some(([species, id]) => state.wildlife!.firstDiscoveries[species] !== id)))
@@ -545,7 +556,7 @@ function validateState(state: SimulationState): void {
         if (!Object.hasOwn(state.discovery.clans, state.clan.id))
             throw new Error('Missing owning clan discovery.');
     }
-    validateLanding(state);validateWeather(state);validateWorld(state,validateState);validateSpatialExpeditions(state);
+    validateLanding(state);validateWeather(state);validateWorld(state, target => validateState(target,state));validateSpatialExpeditions(state);
     validateCustody(state); validateOnSiteEncounters(state);
     validateTerritorialAwareness(state);
 }

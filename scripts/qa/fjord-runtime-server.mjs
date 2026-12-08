@@ -63,8 +63,9 @@ function instrument(source) {
     source = source.replace('lastDiagnostics = performance.now();', 'lastDiagnostics = performance.now(); audit.leave(__diagnostics);');
     source = source.replace('sceneWork = (async () => {', 'const __syncStart = performance.now(); sceneWork = (async () => {');
     source = source.replace('sceneWork = undefined;', "sceneWork = undefined; if (audit.active) audit.record('scene.syncAsyncWall', performance.now() - __syncStart);");
-    const anchor = '        renderer.setAnimationLoop(() => {';
-    if (source.split(anchor).length !== 2) throw Error('Audit frame binding anchor changed');
+    const anchors = source.match(/^ {8}renderer\.setAnimationLoop\(\((?:timestamp: number)?\) => \{/gm);
+    if (anchors?.length !== 1) throw Error('Audit frame binding anchor changed');
+    const anchor = anchors[0];
     const sceneReferences = extracted
         ? '...audit.sceneReferences(), controller, camera, renderer, scene: presentation.root,'
         : `motion, layer, models, world, controller, camera, renderer, scene, lighting,
@@ -114,6 +115,7 @@ function instrumentScene(source) {
     if (returnAt < 0) throw Error('Missing scene-owner return for QA');
     source = source.slice(0, returnAt) + `    audit.sceneReferences = () => ({
         motion, layer, models, world, lighting, discoveryFog, rivalScene, dressing,
+        ${source.includes('const palisades = new PalisadeLayer(') ? 'palisades,' : ''}
         campfireEffect, precipitationEffect, sceneWork,
     });\n` + source.slice(returnAt);
     return "import { audit } from '/scripts/qa/fjord-runtime-browser.mjs';\n" +
@@ -122,7 +124,7 @@ function instrumentScene(source) {
 const server = await createServer({
     cacheDir: process.env.QA_CACHE_DIR || 'artifacts/fjord-runtime-vite-cache',
     server: { host: '127.0.0.1', port: Number(process.env.QA_PORT || 5190), strictPort: true,
-        watch: goldenMode ? null : undefined },
+        watch: goldenMode ? null : undefined, hmr: goldenMode ? false : undefined },
     plugins: [{ name: 'fjord-runtime-audit-only', enforce: 'pre', transform(source, id) {
         const path = id.replaceAll('\\', '/').split('?')[0];
         const pinned = [...pinnedSources.keys()].find(file => path.endsWith('/' + file));

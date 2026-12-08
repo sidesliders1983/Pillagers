@@ -1,7 +1,7 @@
 import { load } from './load-source.mjs';
 export const core = load('../src/simulation/SimulationCore.ts');
 
-export function encounterFixture({ seed = 32, defenders = false, members = 4, policy = {}, calendarMode, rivalHomes } = {}) {
+export function encounterFixture({ seed = 32, defenders = false, members = 4, policy = {}, calendarMode, rivalHomes, territoryPolicy = {} } = {}) {
     const bounds = { minX: 0, maxX: 320, minZ: 0, maxZ: 256 };
     const world = { waterLevel: -1,
         terrain: { bounds, spacing: 8, columns: 41, rows: 33, heights: Array(1353).fill(0) },
@@ -32,7 +32,7 @@ export function encounterFixture({ seed = 32, defenders = false, members = 4, po
             { clanId: rival.clan.id, center: world.rivalSite.center,
                 bounds: world.rivalSite.bounds, homes: rivalHomes ? rivalHomes(rival) : homes(rival, defenders ? 156 : 232) },
         ] };
-    state = core.initializeTerritorialAwareness(state, context, { ambientRadius: 0 });
+    state = core.initializeTerritorialAwareness(state, context, { ambientRadius: 0, ...territoryPolicy });
     return { state, context, memberIds, rivalId: rival.clan.id,
         target: { kind: 'site', siteId: world.rivalSite.candidateId } };
 }

@@ -1,0 +1,354 @@
+{
+  "headless": {
+    "runtime": "v24.22.3",
+    "results": [
+      {
+        "fixture": "affordable cliff",
+        "ticks": 1100,
+        "plannerMs": {
+          "median": 0.005,
+          "p95": 0.059,
+          "maximum": 33.365
+        },
+        "commandMs": {
+          "median": 1.19,
+          "p95": 6.758,
+          "maximum": 40.283
+        },
+        "reviewsWithSearch": 38,
+        "maximumCandidates": 10,
+        "maximumCompleteAttempts": 2,
+        "maximumForecasts": 3,
+        "maximumExpansions": 2396,
+        "completed": 1
+      },
+      {
+        "fixture": "open plain",
+        "ticks": 1100,
+        "plannerMs": {
+          "median": 0.005,
+          "p95": 0.065,
+          "maximum": 20.221
+        },
+        "commandMs": {
+          "median": 1.099,
+          "p95": 3.406,
+          "maximum": 53.359
+        },
+        "reviewsWithSearch": 44,
+        "maximumCandidates": 2,
+        "maximumCompleteAttempts": 2,
+        "maximumForecasts": 3,
+        "maximumExpansions": 262,
+        "completed": 0
+      },
+      {
+        "fixture": "poor cliff",
+        "ticks": 1100,
+        "plannerMs": {
+          "median": 0.005,
+          "p95": 0.036,
+          "maximum": 1.214
+        },
+        "commandMs": {
+          "median": 1.217,
+          "p95": 3.611,
+          "maximum": 183.162
+        },
+        "reviewsWithSearch": 0,
+        "maximumCandidates": 0,
+        "maximumCompleteAttempts": 0,
+        "maximumForecasts": 0,
+        "maximumExpansions": 0,
+        "completed": 0
+      },
+      {
+        "fixture": "0 built walls / 0 gates",
+        "ticks": 250,
+        "plannerMs": {
+          "median": 0.003,
+          "p95": 0.01,
+          "maximum": 3.283
+        },
+        "commandMs": {
+          "median": 3.474,
+          "p95": 7.973,
+          "maximum": 28.463
+        },
+        "reviewsWithSearch": 10,
+        "maximumCandidates": 2,
+        "maximumCompleteAttempts": 2,
+        "maximumForecasts": 3,
+        "maximumExpansions": 221,
+        "completed": 0
+      },
+      {
+        "fixture": "0 built walls / 2 gates",
+        "ticks": 250,
+        "plannerMs": {
+          "median": 0.002,
+          "p95": 0.296,
+          "maximum": 18.039
+        },
+        "commandMs": {
+          "median": 3.183,
+          "p95": 20.974,
+          "maximum": 123.709
+        },
+        "reviewsWithSearch": 10,
+        "maximumCandidates": 2,
+        "maximumCompleteAttempts": 2,
+        "maximumForecasts": 3,
+        "maximumExpansions": 221,
+        "completed": 0
+      },
+      {
+        "fixture": "32 built walls / 2 gates",
+        "ticks": 250,
+        "plannerMs": {
+          "median": 0.002,
+          "p95": 0.014,
+          "maximum": 5.493
+        },
+        "commandMs": {
+          "median": 3.912,
+          "p95": 21.175,
+          "maximum": 131.986
+        },
+        "reviewsWithSearch": 10,
+        "maximumCandidates": 2,
+        "maximumCompleteAttempts": 2,
+        "maximumForecasts": 3,
+        "maximumExpansions": 221,
+        "completed": 0
+      },
+      {
+        "fixture": "128 built walls / 2 gates",
+        "ticks": 250,
+        "plannerMs": {
+          "median": 0.002,
+          "p95": 0.076,
+          "maximum": 23.12
+        },
+        "commandMs": {
+          "median": 3.381,
+          "p95": 21.386,
+          "maximum": 119.514
+        },
+        "reviewsWithSearch": 10,
+        "maximumCandidates": 2,
+        "maximumCompleteAttempts": 2,
+        "maximumForecasts": 3,
+        "maximumExpansions": 360,
+        "completed": 0
+      }
+    ]
+  },
+  "kit": {
+    "viewport": [
+      640,
+      400
+    ],
+    "method": "Isolated completed palisade kit, fixed terrain and camera, synchronous full draw and 1-pixel readback",
+    "rows": [
+      {
+        "quality": "low",
+        "walls": 0,
+        "gates": 0,
+        "frames": 30,
+        "p50Ms": 0.5,
+        "p95Ms": 2.3,
+        "calls": 0,
+        "triangles": 0,
+        "shadowPass": true,
+        "shadowSize": 1024,
+        "geometries": 0,
+        "materials": 0,
+        "textures": 2,
+        "atlases": 0
+      },
+      {
+        "quality": "low",
+        "walls": 0,
+        "gates": 2,
+        "frames": 30,
+        "p50Ms": 12.5,
+        "p95Ms": 53.1,
+        "calls": 8,
+        "triangles": 1968,
+        "shadowPass": true,
+        "shadowSize": 1024,
+        "geometries": 4,
+        "materials": 1,
+        "textures": 4,
+        "atlases": 1
+      },
+      {
+        "quality": "low",
+        "walls": 32,
+        "gates": 2,
+        "frames": 30,
+        "p50Ms": 76.9,
+        "p95Ms": 149.5,
+        "calls": 10,
+        "triangles": 31152,
+        "shadowPass": true,
+        "shadowSize": 1024,
+        "geometries": 5,
+        "materials": 1,
+        "textures": 4,
+        "atlases": 1
+      },
+      {
+        "quality": "low",
+        "walls": 128,
+        "gates": 2,
+        "frames": 30,
+        "p50Ms": 179.6,
+        "p95Ms": 429.3,
+        "calls": 10,
+        "triangles": 118704,
+        "shadowPass": true,
+        "shadowSize": 1024,
+        "geometries": 5,
+        "materials": 1,
+        "textures": 4,
+        "atlases": 1
+      },
+      {
+        "quality": "standard",
+        "walls": 0,
+        "gates": 0,
+        "frames": 30,
+        "p50Ms": 0.6,
+        "p95Ms": 1.2,
+        "calls": 0,
+        "triangles": 0,
+        "shadowPass": true,
+        "shadowSize": 2048,
+        "geometries": 5,
+        "materials": 0,
+        "textures": 4,
+        "atlases": 0
+      },
+      {
+        "quality": "standard",
+        "walls": 0,
+        "gates": 2,
+        "frames": 30,
+        "p50Ms": 28.2,
+        "p95Ms": 72.9,
+        "calls": 8,
+        "triangles": 1968,
+        "shadowPass": true,
+        "shadowSize": 2048,
+        "geometries": 5,
+        "materials": 1,
+        "textures": 4,
+        "atlases": 1
+      },
+      {
+        "quality": "standard",
+        "walls": 32,
+        "gates": 2,
+        "frames": 30,
+        "p50Ms": 88.1,
+        "p95Ms": 191,
+        "calls": 10,
+        "triangles": 31152,
+        "shadowPass": true,
+        "shadowSize": 2048,
+        "geometries": 5,
+        "materials": 1,
+        "textures": 4,
+        "atlases": 1
+      },
+      {
+        "quality": "standard",
+        "walls": 128,
+        "gates": 2,
+        "frames": 30,
+        "p50Ms": 284.2,
+        "p95Ms": 438.9,
+        "calls": 10,
+        "triangles": 118704,
+        "shadowPass": true,
+        "shadowSize": 2048,
+        "geometries": 5,
+        "materials": 1,
+        "textures": 4,
+        "atlases": 1
+      }
+    ],
+    "cycles": [
+      [
+        5,
+        4,
+        5
+      ],
+      [
+        5,
+        4,
+        5
+      ],
+      [
+        5,
+        4,
+        5
+      ],
+      [
+        5,
+        4,
+        5
+      ],
+      [
+        5,
+        4,
+        5
+      ],
+      [
+        5,
+        4,
+        5
+      ],
+      [
+        5,
+        4,
+        5
+      ],
+      [
+        5,
+        4,
+        5
+      ],
+      [
+        5,
+        4,
+        5
+      ],
+      [
+        5,
+        4,
+        5
+      ]
+    ],
+    "kitRequests": 1
+  },
+  "visibilityRace": {
+    "requests": 1,
+    "empty": true,
+    "second": [
+      "second"
+    ],
+    "third": [
+      "third"
+    ],
+    "hidden": 0
+  },
+  "packageInspection": {
+    "result": "Observed rival palisade.",
+    "openDialogs": 0,
+    "auditHook": false,
+    "errors": []
+  }
+}

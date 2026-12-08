@@ -1,3 +1,4 @@
+import { observedPalisades, type ObservedPalisade } from './ObservedPalisades';
 import { projectEncounterCue, projectCombatDeaths } from './EncounterPresentation';
 import { fjordVisibleEquipment } from './FjordWardrobe';
 import { universalHumanProfile } from '../characters/UniversalHumanProfile';
@@ -65,6 +66,7 @@ function validateRivalLayout(target: SimulationState, world: WorldBlueprint, sit
 }
 
 export interface ObservedRivalSettlement {
+    fortifications?: ObservedPalisade[];
     known: boolean;
     currentlyObserved: boolean;
     site?: { id: string; center: { x: number; z: number } };
@@ -84,13 +86,15 @@ export function inspectRivalSettlement(state: SimulationState, world: WorldBluep
     const visibility = discoveryAt(knowledge, center.x, center.z);
     const site = visibility === 'unknown' ? undefined : { id: link.siteId, center: { ...center } };
     const target = state.world!.targetClans[link.clanId];
+    const walls = observedPalisades(state, world, knowledge);
+    const fortifications = walls.length ? { fortifications: walls } : {};
     const projection = prepared ?? projectRivalSettlement(target, world);
     const presented = [...projection.entities, ...projectCombatDeaths(state, target, world)];
     const visible = presented.filter(entity => entity.transform &&
         discoveryAt(knowledge, entity.transform.x, entity.transform.z) === 'visible');
     // Each actor has its own LOS cell. An unseen centre must not suppress observed outskirts.
-    if (!visible.length && visibility === 'unknown') return empty;
-    if (!visible.length && visibility !== 'visible') return { ...empty, known: true, site };
+    if (!visible.length && visibility === 'unknown') return { ...empty, ...fortifications };
+    if (!visible.length && visibility !== 'visible') return { ...empty, known: true, site, ...fortifications };
     const visibleBuildings = new Set(visible.filter(entity => entity.kind === 'building').map(entity => entity.id));
     const visibleConnections = new Set(visible.filter(entity => entity.kind === 'building' || entity.kind === 'campfire').map(entity => entity.id));
     const entities = visible.map(entity => {
@@ -135,6 +139,6 @@ export function inspectRivalSettlement(state: SimulationState, world: WorldBluep
     };
     const livestockDeaths = projection.livestockDeaths.filter(fact =>
         discoveryAt(knowledge, fact.position.x, fact.position.z) === 'visible');
-    return { known: true, currentlyObserved: true, site, entities, livestockDeaths, ground,
+    return { known: true, currentlyObserved: true, site, entities, livestockDeaths, ground, ...fortifications,
         campfire: entities.some(entity => entity.kind === 'campfire') ? projection.campfire : undefined };
 }

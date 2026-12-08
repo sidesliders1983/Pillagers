@@ -1,4 +1,4 @@
-import { createBlueprintSurface } from '../world-generation/TerrainQueries';
+import { createBlueprintSurface, type TerrainSurface } from '../world-generation/TerrainQueries';
 import { traceTerrainSightline } from '../world-generation/SettlementVisibility';
 import type { Bounds2, WorldBlueprint } from '../world-generation/WorldBlueprint';
 
@@ -46,6 +46,12 @@ const flag = (hex: string, index: number) =>
 const maximumStationaryViews = 8;
 const stationaryViews = new WeakMap<Landscape, Map<string, Uint16Array>>();
 
+export function discoveryViewpoint(surface: TerrainSurface, policy: DiscoveryPolicy, observer: ClanObservation) {
+    const { x, z } = observer;
+    return { x, z, y: Math.max(surface.waterLevel, surface.surfaceHeightAt(x, z)) + policy.eyeHeight,
+        radius: observer.kind === 'expedition' ? policy.expeditionRadius : policy.settlementRadius };
+}
+
 /** LOS depends only on the immutable surface and exact observation parameters.
  * Cache stationary cell indices, never a clan's knowledge or a moving party's observations. */
 function stationaryView(world: Landscape, grid: DiscoveryGrid, policy: DiscoveryPolicy,
@@ -91,7 +97,7 @@ export function commitClanObservation(input: ClanDiscovery, world: Landscape, wo
             observer.x < bounds.minX || observer.x >= bounds.maxX ||
             observer.z < bounds.minZ || observer.z >= bounds.maxZ)
             throw new Error('Invalid discovery observer.');
-        const radius = observer.kind === 'expedition' ? policy.expeditionRadius : policy.settlementRadius;
+        const from = discoveryViewpoint(surface, policy, observer), radius = from.radius;
         const cached = stationaryView(world, grid, policy, observer, radius);
         const indices = cached?.entries.get(cached.key);
         if (indices) {
@@ -99,8 +105,6 @@ export function commitClanObservation(input: ClanDiscovery, world: Landscape, wo
             continue;
         }
         const stationaryIndices: number[] | undefined = cached ? [] : undefined;
-        const from = { x: observer.x, z: observer.z,
-            y: Math.max(world.waterLevel, surface.surfaceHeightAt(observer.x, observer.z)) + policy.eyeHeight };
         const minCol = Math.max(0, Math.floor((observer.x - radius - bounds.minX) / policy.cellSize));
         const maxCol = Math.min(grid.columns - 1, Math.floor((observer.x + radius - bounds.minX) / policy.cellSize));
         const minRow = Math.max(0, Math.floor((observer.z - radius - bounds.minZ) / policy.cellSize));

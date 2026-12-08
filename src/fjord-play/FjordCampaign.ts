@@ -211,7 +211,8 @@ export class FjordCampaign {
                 maxX: Math.min(terrain.maxX, Math.max(source.maxX, ...values.map(p => p.x)) + 1),
                 minZ: Math.max(terrain.minZ, Math.min(source.minZ, ...values.map(p => p.z)) - 1),
                 maxZ: Math.min(terrain.maxZ, Math.max(source.maxZ, ...values.map(p => p.z)) + 1) };
-            return { clanId: clan.clan.id, center: { ...center }, bounds, homes };
+            return { clanId: clan.clan.id, center: { ...center }, bounds, homes,
+                protectedPaths: view.ground.paths.map(path => path.points.map(p => ({ x: p.x, z: p.z }))) };
         });
         this.presenceBinding = { key, sites };
         return sites;
@@ -272,7 +273,12 @@ export class FjordCampaign {
                     }] : []);
         }, () => Object.fromEntries(Object.keys(this.session.readSnapshot().landing?.longships ?? {})
             .map(id => [id, longshipBerth(this.layout.mooring)])), () => this.presenceSites(),
-            () => this.livestockPositions(), () => this.readProjection().ground.paths.map(path => path.points));
+            () => this.livestockPositions(), owner => {
+                const projection = owner.clan.id === this.session.readSnapshot().clan.id
+                    ? projectFjordSettlement(owner, this.blueprint, this.layout)
+                    : projectRivalSettlement(owner, this.blueprint, this.rivalLayout);
+                return projection.ground.paths.map(path => path.points);
+            });
     }
     /** Prepare new-campaign deposits before discovery/founding; historical worlds stay unchanged. */
     prepareMining(): void {
