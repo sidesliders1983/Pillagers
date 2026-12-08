@@ -7,6 +7,7 @@ import { personaAge } from '../simulation/PersonaAge';
 import { palisadeSegments, type PalisadeLine, type PalisadeModule } from '../fortifications/PalisadeKit';
 import type { Point2 } from '../world-generation/WorldBlueprint';
 import type { PalisadePreview } from './PalisadeLayer';
+import { isMobileLayout } from './MobileShell';
 import { occupationLabel } from './FjordIcons';
 import './mining.css';
 
@@ -101,6 +102,9 @@ export class PalisadePanel {
         const state = this.session.readSnapshot(), project = state.fortifications?.projects.find(p => p.id === this.subject);
         if (action === 'close') return this.close();
         if (action === 'new') return this.open();
+        if (action === 'edit') {
+            this.start = undefined; this.reason = ''; this.message = ''; this.preview(); return this.refresh();
+        }
         if (action === 'back') { this.choosing = false; this.message = ''; return this.refresh(); }
         if (action === 'assign') return this.send([{ type: 'AssignOccupation', personaId: this.worker, occupation: 'boatbuilder' }], same => { if (same) this.check(); });
         if (action === 'place') { this.choosing = true; this.message = 'Tap the ground to place the first post.'; return this.refresh(); }
@@ -136,6 +140,7 @@ export class PalisadePanel {
             esc(p.name) + ' · ' + esc(occupationLabel(p.occupation)) + '</option>').join('') + '</select></label>';
         const appoint = select + (!carpenter && worker ? button('assign', 'Appoint Carpenter') : '');
         let body: string;
+        if (this.choosing || project) this.root.removeAttribute('data-placement-review');
         if (this.choosing) {
             body = button('back', 'Back to plan');
         } else if (project) {
@@ -160,14 +165,21 @@ export class PalisadePanel {
             const availability = carpenter ? inspectWork(state, this.worker, true).reason : null;
             const occupied = projects.some(p => p.status === 'building' && p.workerId === this.worker);
             const budget = state.stocks.materials >= quote.cost;
-            body = appoint + (availability || occupied ? '<p>Carpenter unavailable · ' + (availability ? esc(availability.replaceAll('-', ' ')) : 'already building') + '</p>' : '') + '<label>Wall line <select name="layout">' + layouts.map((l, i) =>
-                '<option value="' + i + '"' + (i === this.layout ? ' selected' : '') + '>' + l.label + '</option>').join('') +
-                '</select></label><p>' + quote.cost + ' Materials (' + state.stocks.materials + ' available) · ' +
-                (quote.work / 10000) + ' ticks at full productivity</p>' + button('suggest', 'Find clear ground', !carpenter || !budget || !!availability || occupied) +
-                button('place', 'Choose on map') + button('rotate', 'Rotate 45° · ' + this.heading * 45 + '°') +
+            const review = !!this.start && isMobileLayout();
+            this.root.toggleAttribute('data-placement-review', review);
+            const setup = review ? '<p>' + esc(worker?.name ?? '') + ' · ' + layouts[this.layout].label + '</p>' :
+                appoint + '<label>Wall line <select name="layout">' + layouts.map((l, i) =>
+                    '<option value="' + i + '"' + (i === this.layout ? ' selected' : '') + '>' + l.label + '</option>').join('') + '</select></label>';
+            const placement = review ? button('edit', 'Edit plan') :
+                button('suggest', 'Find clear ground', !carpenter || !budget || !!availability || occupied) + button('place', 'Choose on map');
+            body = setup + (availability || occupied ? '<p>Carpenter unavailable · ' +
+                (availability ? esc(availability.replaceAll('-', ' ')) : 'already building') + '</p>' : '') +
+                '<p>' + quote.cost + ' Materials (' + state.stocks.materials + ' available) · ' +
+                (quote.work / 10000) + ' ticks at full productivity</p>' + placement +
+                button('rotate', 'Rotate 45° · ' + this.heading * 45 + '°') +
                 (this.start ? '<p>' + (this.reason ? esc(this.reason) : 'Clear footprint · ready to build') + '</p>' : '') +
                 button('build', 'Confirm construction', !carpenter || !budget || !!availability || occupied || !this.start || !!this.reason);
-            if (projects.length) body += '<h3>Settlement projects</h3>' + projects.map(p => '<button data-project="' + esc(p.id) + '">' +
+            if (!review && projects.length) body += '<h3>Settlement projects</h3>' + projects.map(p => '<button data-project="' + esc(p.id) + '">' +
                 esc(p.id) + ' · ' + p.status + '</button>').join('');
         }
         updateView(this.root, '<header><h2>Fortifications</h2>' + button('close', 'Close') + '</header><fieldset' +

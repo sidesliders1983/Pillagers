@@ -43,3 +43,6 @@
     color: var(--fs-text); background: var(--fs-card); border: 1px solid var(--fs-border);
     border-radius: var(--fs-radius-control); font: inherit;
 }
+
+.fjord-palisades[data-placement-review] p { margin-block: .35rem; }
+.fjord-palisades [role=status]:empty { margin: 0; }
