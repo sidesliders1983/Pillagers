@@ -28,6 +28,17 @@ const panel = page.getByRole('region', { name: 'Fortifications' });
 const control = name => panel.getByRole('button', { name, exact: true });
 const ready = () => page.locator('#fjord-canvas[data-ready=true]').waitFor({ timeout: 240000 });
 const screenshot = phase => page.screenshot({ path: join(directory, mode + '-' + phase + '.png') });
+async function verifyClock() {
+    const run = page.locator('#fjord-run');
+    const before = await page.locator('#fjord-canvas').getAttribute('data-time');
+    if (await run.getAttribute('aria-label') === 'Start simulation') await tap(run);
+    await page.waitForFunction(snapshot => {
+        const current = JSON.parse(document.querySelector('#fjord-canvas').dataset.time);
+        const start = JSON.parse(snapshot);
+        return (current.winter - start.winter) * current.ticksPerWinter + current.tick - start.tick >= 2;
+    }, before, { timeout: 30000 });
+    assert.doesNotMatch(await page.locator('#fjord-notice').innerText(), /^(Error:|Presentation update failed)/i);
+}
 async function openPanel() {
     if (touch) await tap(page.locator('#fjord-mobile-menu'));
     await tap(page.locator('button[data-surface=settlement]'));
@@ -55,6 +66,7 @@ try {
     assert.match(await panel.innerText(), /5 Materials used · 0 refunded/);
     await tap(control('Close gate'));
     await panel.getByText('Gate closed', { exact: true }).waitFor();
+    await verifyClock();
     await screenshot('closed');
     await tap(control('Close'));
     if (await run.getAttribute('aria-label') === 'Pause simulation') await tap(run);
@@ -64,6 +76,7 @@ try {
     await openPanel();
     await tap(panel.locator('[data-project]').filter({ hasText: id }));
     await panel.getByText('Gate closed', { exact: true }).waitFor();
+    await verifyClock();
     await tap(control('Open gate'));
     await panel.getByText('Gate open', { exact: true }).waitFor();
     await screenshot('restored');

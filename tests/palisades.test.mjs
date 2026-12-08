@@ -66,6 +66,19 @@ test('a named Carpenter walks, spends reserved Materials and opens a real passag
     const around = planRoute(closedContext, through[1], through[0], true).route;
     assert.ok(around.length > 3); assert.ok(around.slice(1).every((v, i) => !closedContext.blocksPassage(around[i], v, .4)));
     assert.deepEqual(core.reconstructState(core.serializeState(closed)), closed);
+    // A gate may close across a previous route once the physical doorway is empty.
+    const crossing = [point(40, 42), point(40, 44), point(40, 46)];
+    for (const travelled of [0, 4]) {
+        const restored = core.reconstructState(core.serializeState(closed));
+        const resident = restored.residentPresence.residents[workerId];
+        const position = crossing[travelled ? 2 : 0];
+        Object.assign(resident, { position, previousPosition: position, route: crossing, mode: 'local',
+            distance: 4, travelled, previousTravelled: travelled, blockedTicks: 0 });
+        const next = advance(restored, 8, context);
+        const reached = next.residentPresence.residents[workerId].position;
+        if (travelled) assert.deepEqual(reached, position);
+        else assert.ok(reached.z < 44 && !closedContext.blocksPassage(position, reached, .48));
+    }
     assert.equal(core.applyCommand(closed, { ...gateCommand, open: true }, context).fortifications.projects[0].gateOpen, true);
     const occupied = structuredClone(completed);
     const actor = occupied.residentPresence.residents[workerId];

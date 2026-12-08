@@ -433,7 +433,8 @@ function movingPresenceClear(state: SimulationState, id: string, next: Point2,
 
 
 
-/** The same immutable dry/nav predicate gates new plans and restored source routes. */
+/** Route history belongs to its immutable island. A later gate change only affects
+ * the upcoming motion checked by movingPresenceClear and newly confirmed plans. */
 function residentRouteSupported(context: PhysicalExpeditionContext, route: readonly Point2[]) {
     const world = context.world, nav = world.navigation, bounds = world.terrain.bounds;
     const surface = createBlueprintSurface(world);
@@ -449,7 +450,6 @@ function residentRouteSupported(context: PhysicalExpeditionContext, route: reado
     if (!route.length || !safe(route[0])) return false;
     for (let index = 1; index < route.length; index++) {
         const first = route[index - 1], last = route[index];
-        if (context.blocksPassage?.(first, last, residentMovementConfig.radius)) return false;
         const distance = Math.hypot(last.x - first.x, last.z - first.z);
         const steps = Math.max(1, Math.ceil(distance * 2));
         let prior = surface.surfaceHeightAt(first.x, first.z);
