@@ -162,7 +162,6 @@ function transact(
     let lease: Lease | undefined;
     if (worker && worker.previous !== 'boatbuilder') {
         assignClanOccupation(proposal, worker.id, 'boatbuilder', false);
-        reconcileFarmyards(proposal, farms);
         lease = {
             worker: worker.id,
             previous: worker.previous,
@@ -171,6 +170,8 @@ function transact(
             until: defenceTick(proposal) + proposal.rivalDefence!.policy.windowTicks,
             eventId: proposal.events.at(-1)!.id,
         };
+        // Changing the last farmer in a house can append its own, separate farmyard receipt.
+        reconcileFarmyards(proposal, farms);
     }
     issueFortification(tentative, proposal, cmd, fortificationContext(tentative, base));
     proposal.rivalDefence = clan.rivalDefence;

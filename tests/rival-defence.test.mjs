@@ -421,3 +421,30 @@ test('ten paid build/cancel, gate and reload cycles retain exact stock and stabl
     assert.equal(game.events.filter(e => e.type === 'PalisadeCancelled').length, 10);
     assert.equal(game.events.filter(e => e.type === 'PalisadeGateOpened').length, 10);
 });
+
+test('borrowing a housed farmer preserves the exact occupation receipt when the farmyard also changes function', () => {
+    const { state, context } = defenceFixture({ carpenter: false, food: 1000, materials: 80 }),
+        owner = rivalOf(state);
+    const adults = Object.keys(owner.personas).filter(id => eligibleTerritorialObserver(owner, id));
+    const worker = adults[0],
+        home = Object.values(owner.households).find(h => h.memberIds.includes(worker));
+    for (const id of adults) assignClanOccupation(owner, id, id === worker ? 'farmer' : 'fisher', id !== worker);
+    // Keep this person the only farmer in the house even when their partner is indoors.
+    for (const id of home.memberIds)
+        if (id !== worker && owner.personas[id].occupation === 'farmer') assignClanOccupation(owner, id, 'fisher', true);
+    for (const [id, p] of Object.entries(owner.mechanics.people)) p.occupationLocked = id !== worker;
+    load('../src/simulation/Mechanics.ts').applyMechanicsCommand(owner, { type: 'HouseHousehold', householdId: home.id });
+    const { farmyards } = load('../src/simulation/Farmyards.ts');
+    assert.ok(farmyards(owner).some(yard => yard.id === owner.residences[home.residenceId].buildingId));
+    let game = state;
+    for (let i = 0; i < 500 && !rivalOf(game).rivalDefence?.lease; i++) game = advance(game, 1, context);
+    const clan = rivalOf(game),
+        lease = clan.rivalDefence.lease;
+    assert.equal(lease.worker, worker);
+    const index = clan.events.findIndex(e => e.id === lease.eventId);
+    assert.deepEqual(
+        clan.events.slice(index, index + 3).map(e => e.type),
+        ['OccupationAssigned', 'FarmyardFunctionChanged', 'PalisadeCommissioned']
+    );
+    assert.deepEqual(core.reconstructState(core.serializeState(game)), game);
+});

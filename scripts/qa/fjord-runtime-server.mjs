@@ -124,7 +124,7 @@ function instrumentScene(source) {
 const server = await createServer({
     cacheDir: process.env.QA_CACHE_DIR || 'artifacts/fjord-runtime-vite-cache',
     server: { host: '127.0.0.1', port: Number(process.env.QA_PORT || 5190), strictPort: true,
-        watch: goldenMode ? null : undefined },
+        watch: goldenMode ? null : undefined, hmr: goldenMode ? false : undefined },
     plugins: [{ name: 'fjord-runtime-audit-only', enforce: 'pre', transform(source, id) {
         const path = id.replaceAll('\\', '/').split('?')[0];
         const pinned = [...pinnedSources.keys()].find(file => path.endsWith('/' + file));
