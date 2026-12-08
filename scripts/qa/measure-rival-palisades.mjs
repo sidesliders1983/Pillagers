@@ -4,8 +4,10 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { loadTypeScript } from '../load-typescript.mjs';
 
-const [url, directory] = process.argv.slice(2);
-if (!url || !directory) throw Error('Usage: measure-rival-palisades.mjs QA_FJORD_PLAY_URL OUTPUT_DIR');
+const [url, directory, mode = 'all'] = process.argv.slice(2);
+if (!['all', 'captures', 'frames'].includes(mode)) throw Error('Expected all, captures or frames.');
+const profileViewport = { width: 600, height: 400 };
+if (!url || !directory) throw Error('Usage: measure-rival-palisades.mjs QA_FJORD_PLAY_URL OUTPUT_DIR [all|captures|frames]');
 const { chromium } = createRequire(import.meta.url)(process.env.PILLAGERS_PLAYWRIGHT_MODULE || 'playwright-core');
 const { SharedSettlement } = loadTypeScript(new URL('../../src/play/SharedSettlement.ts', import.meta.url));
 const seed = await readFile(new URL('../../docs/qa/343-rival-defence/saves/observed-rival.json', import.meta.url), 'utf8');
@@ -22,10 +24,25 @@ try {
         ['winter', 65],
         ['summer', 555],
     ]) {
+        if (mode === 'frames' && season === 'winter') continue;
         const shared = SharedSettlement.restore(seed, 'fjord');
         shared.session.command({ type: 'AdvanceTicks', ticks });
         const camera = shared.presentation.camera;
-        const page = await browser.newPage({ viewport: { width: 960, height: 640 }, reducedMotion: 'reduce' });
+        const page = await browser.newPage({
+            viewport: mode === 'frames' ? profileViewport : { width: 960, height: 640 },
+            reducedMotion: 'reduce',
+        });
+        let kitRequests = 0;
+        page.on('request', req => {
+            if (new URL(req.url()).pathname.endsWith('/fortifications/kit.glb')) kitRequests++;
+        });
+        await page.exposeFunction('palisadeRow', async row => {
+            console.log('frame sample', row.quality, row.walls, row.gates, row.medianMs, row.p95Ms);
+            await writeFile(
+                join(directory, 'frame-' + row.quality + '-' + row.walls + '-' + row.gates + '.json'),
+                JSON.stringify(row) + '\n'
+            );
+        });
         page.on('pageerror', e => {
             errors.push(e.message);
             console.error(e.message);
@@ -59,45 +76,49 @@ try {
         }
         console.log(season, 'ready');
         const expedition = page.locator('[aria-controls="expedition-mode"][aria-expanded="true"]');
-        if (await expedition.count()) await expedition.first().click();
+        if (await expedition.count()) await expedition.first().evaluate(button => button.click());
         await page.waitForFunction(() => window.__fjordAudit?.references?.palisades && window.__fjordAudit.golden);
-        for (const quality of ['low', 'standard']) {
-            const result = await page.evaluate(
-                async ({ quality, camera }) => {
-                    const audit = window.__fjordAudit,
-                        select = document.querySelector('#fjord-quality');
-                    if (select.value !== quality) {
-                        select.value = quality;
-                        select.dispatchEvent(new Event('change', { bubbles: true }));
-                    }
-                    audit.golden.time = 2;
-                    audit.references.controller.setView(camera);
-                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                    const renderer = audit.references.renderer;
-                    const layer = audit.references.palisades;
-                    const visible = [...layer.batches.values()].flatMap(b => b.picks).filter(p => p?.type === 'observed');
-                    return {
-                        season: audit.references.campaign.readProjection().calendar.season,
-                        quality: select.value,
-                        render: {
-                            calls: renderer.info.render.calls,
-                            triangles: renderer.info.render.triangles,
-                            geometries: renderer.info.memory.geometries,
-                            textures: renderer.info.memory.textures,
-                        },
-                        observedPicks: visible.length,
-                    };
-                },
-                { quality, camera }
-            );
-            assert.equal(result.quality, quality);
-            assert.equal(result.season.toLowerCase(), season);
-            assert.ok(result.observedPicks > 0);
-            captures.push(result);
-            await page.screenshot({ path: join(directory, season + '-' + quality + '.png') });
-            console.log(season, quality, 'capture');
-        }
-        if (season === 'summer')
+        if (mode !== 'frames')
+            for (const quality of ['low', 'standard']) {
+                const result = await page.evaluate(
+                    async ({ quality, camera }) => {
+                        const audit = window.__fjordAudit,
+                            select = document.querySelector('#fjord-quality');
+                        if (select.value !== quality) {
+                            select.value = quality;
+                            select.dispatchEvent(new Event('change', { bubbles: true }));
+                        }
+                        audit.golden.time = 2;
+                        audit.references.controller.setView(camera);
+                        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                        const renderer = audit.references.renderer;
+                        const layer = audit.references.palisades;
+                        const visible = [...layer.batches.values()]
+                            .flatMap(b => b.picks)
+                            .filter(p => p?.type === 'observed');
+                        return {
+                            season: audit.references.campaign.readProjection().calendar.season,
+                            quality: select.value,
+                            render: {
+                                calls: renderer.info.render.calls,
+                                triangles: renderer.info.render.triangles,
+                                geometries: renderer.info.memory.geometries,
+                                textures: renderer.info.memory.textures,
+                            },
+                            observedPicks: visible.length,
+                        };
+                    },
+                    { quality, camera }
+                );
+                assert.equal(result.quality, quality);
+                assert.equal(result.season.toLowerCase(), season);
+                assert.ok(result.observedPicks > 0);
+                captures.push(result);
+                await page.screenshot({ path: join(directory, season + '-' + quality + '.png') });
+                console.log(season, quality, 'capture');
+            }
+        if (season === 'summer' && mode !== 'captures') await page.setViewportSize(profileViewport);
+        if (season === 'summer' && mode !== 'captures')
             for (const quality of ['low', 'standard']) {
                 const metrics = await page.evaluate(
                     async ({ quality, camera }) => {
@@ -122,7 +143,10 @@ try {
                                 complete: true,
                                 module: i < count ? 'wall' : 'gate',
                                 gateOpen: i % 2 === 0,
-                                start: { x: start.x + ((i % 12) - 5) * 4.5, z: start.z + (Math.floor(i / 12) - 3) * 4.5 },
+                                start:
+                                    i < count
+                                        ? { x: start.x + ((i % 12) - 5) * 4.5, z: start.z + (Math.floor(i / 12) - 3) * 4.5 }
+                                        : { x: start.x + (i - count) * 5 - 3, z: start.z + 2 },
                                 heading,
                             }));
                         const rows = [];
@@ -140,7 +164,7 @@ try {
                                 throw Error('Unchanged layout rebuilt');
                             for (let i = 0; i < 4; i++) await nextFrame();
                             const frames = [];
-                            for (let i = 0, last = await nextFrame(); i < 30; i++) {
+                            for (let i = 0, last = await nextFrame(); i < 20; i++) {
                                 const t = await nextFrame();
                                 frames.push(t - last);
                                 last = t;
@@ -158,8 +182,10 @@ try {
                                 walls,
                                 gates,
                                 frames: frames.length,
-                                medianMs: +frames[14].toFixed(2),
-                                p95Ms: +frames[28].toFixed(2),
+                                width: refs.renderer.domElement.width,
+                                height: refs.renderer.domElement.height,
+                                medianMs: +frames[9].toFixed(2),
+                                p95Ms: +frames[18].toFixed(2),
                                 calls: refs.renderer.info.render.calls,
                                 triangles: refs.renderer.info.render.triangles,
                                 geometries: refs.renderer.info.memory.geometries,
@@ -168,6 +194,7 @@ try {
                                 kitMaterials: new Set(layer.root.children.map(m => m.material)).size,
                                 kitAtlases: atlases.size,
                             });
+                            await window.palisadeRow(rows.at(-1));
                         }
                         const cycles = [],
                             baseline = geometry(32, 2);
@@ -194,13 +221,12 @@ try {
                                 layer.root.children.length,
                             ]);
                         }
-                        const kitFetches = performance
-                            .getEntriesByType('resource')
-                            .filter(r => r.name.endsWith('/fortifications/kit.glb')).length;
-                        return { rows, cycles, kitFetches };
+                        return { rows, cycles };
                     },
                     { quality, camera }
                 );
+                metrics.kitFetches = kitRequests;
+                await writeFile(join(directory, 'series-' + quality + '.json'), JSON.stringify(metrics, null, 2) + '\n');
                 assert.equal(metrics.kitFetches, 1);
                 assert.deepEqual(metrics.cycles.at(-1), metrics.cycles.at(0));
                 rows.push(metrics);
