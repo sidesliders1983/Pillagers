@@ -6,6 +6,11 @@ import {worldConfig} from '../config/worldConfig';
 import {TouchGestures} from './TouchGestures';
 const initialElevation=Math.atan2(.8,.7),orbitScale=Math.hypot(.8,.7);
 export type CameraNavigationIntent = 'wheel' | 'drag' | 'touch' | 'keyboard' | 'focus' | 'home' | 'escape';
+interface ResidentZoom {
+    minZoom: number;
+    aimHeight: number;
+    pick(x: number, y: number, pointerType: 'mouse' | 'touch'): Vector3 | undefined;
+}
 export class RTSCameraController {
     private readonly navigationListeners = new Set<(intent: CameraNavigationIntent) => void>();
     /** Presentation owners yield before native input is applied, so the first gesture is preserved. */
@@ -49,6 +54,7 @@ export class RTSCameraController {
     private ray=new Raycaster();private pointer=new Vector2();
     private fallback=new Plane(new Vector3(0,1,0),0);private hit=new Vector3();
     private minimumZoom = worldConfig.camera.minZoom;
+    private residentAimY?: number;
     private touch:TouchGestures;
     private select:((x:number,y:number,pointerType:'mouse'|'touch')=>boolean)|null=null;
     private mouseStart:{x:number;y:number;distance:number}|null=null;
@@ -57,12 +63,18 @@ export class RTSCameraController {
     private hoverElapsed = 0;
     private originalCursor = '';
     constructor(readonly camera: PerspectiveCamera, private canvas: HTMLCanvasElement,
-        private dragMode: 'pan' | 'rotate' = 'pan') {
+        private dragMode: 'pan' | 'rotate' = 'pan', private residentZoom?: ResidentZoom) {
         const settings=worldConfig.camera.touch;
+        this.minimumZoom = residentZoom?.minZoom ?? worldConfig.camera.minZoom;
         this.touch=new TouchGestures({
             navigate:(x,y)=>{this.navigationIntent('focus');this.navigate(x,y,'touch');},
             rotate:(dx,dy)=>{if(dx||dy)this.navigationIntent('touch');this.yaw-=dx*settings.rotationSensitivity;this.targetElevation=MathUtils.clamp(this.targetElevation+dy*settings.elevationSensitivity,settings.minElevation,settings.maxElevation);},
-            zoom:ratio=>{if(ratio!==1)this.navigationIntent('touch');this.setZoom(this.zoom/ratio);},
+            zoom:(ratio, origin)=>{
+                if(ratio===1)return;
+                this.navigationIntent('touch');
+                if(origin)this.aimAtResident(origin.x,origin.y,'touch');
+                this.setZoom(this.zoom/ratio);
+            },
         },settings.tapThreshold);
         this.listen(window,'keydown',e=>{
             if(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement)return;
@@ -74,9 +86,13 @@ export class RTSCameraController {
         });
         this.listen(window,'keyup',e=>this.keys.delete(e.key.toLowerCase()));
         this.listen(window,'blur',()=>{this.keys.clear();this.drag=false;this.rotateDrag=false;this.mouseStart=null;this.touch.reset();this.clearHover();});
+        let lastWheel = -Infinity;
         this.listen(canvas, 'wheel', event => {
             event.preventDefault();
             if (event.deltaX || event.deltaY) this.navigationIntent('wheel');
+            if (event.deltaY < 0 && event.timeStamp - lastWheel > 180)
+                this.aimAtResident(event.clientX, event.clientY, 'mouse');
+            lastWheel = event.timeStamp;
             this.setZoom(this.zoom + event.deltaY * .025);
         }, { passive: false });
         this.listen(canvas,'pointerdown',e=>{
@@ -198,6 +214,7 @@ export class RTSCameraController {
             options.groundClearance !== undefined && (!Number.isFinite(options.groundClearance) || options.groundClearance < 0))
             throw new RangeError('Camera view requires finite, distinct position and target points.');
         if (!options.presentation) this.navigationIntent('focus');
+        this.residentAimY = undefined;
         this.collisionLift = 0;
         this.viewGroundClearance = options.groundClearance ?? worldConfig.camera.clearance.ground;
         const position=new Vector3().fromArray(pose.position);
@@ -206,7 +223,8 @@ export class RTSCameraController {
         const offset=position.sub(this.focus);
         this.distance=this.zoom=offset.length()/orbitScale;
         // Close review poses need a matching zoom floor; preserve the normal RTS floor at Home.
-        this.minimumZoom=Math.min(worldConfig.camera.minZoom,this.zoom/2);
+        this.minimumZoom=this.residentZoom ? Math.min(this.residentZoom.minZoom,this.zoom) :
+            Math.min(worldConfig.camera.minZoom,this.zoom/2);
         this.angle=this.yaw=Math.atan2(offset.x,offset.z);
         this.elevation=this.targetElevation=Math.atan2(offset.y,Math.hypot(offset.x,offset.z));
         this.update(0);
@@ -250,7 +268,8 @@ export class RTSCameraController {
         this.navigationIntent('home');
         this.viewGroundClearance = worldConfig.camera.clearance.ground;
         this.collisionLift = 0;
-        this.minimumZoom = worldConfig.camera.minZoom;
+        this.minimumZoom = this.residentZoom?.minZoom ?? worldConfig.camera.minZoom;
+        this.residentAimY = undefined;
         this.desired.copy(this.homeFocus);
         this.zoom = worldConfig.camera.initialZoom;
         this.yaw = .45;
@@ -260,11 +279,33 @@ export class RTSCameraController {
     focusAt(point: { x: number; z: number }) {
         if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) throw new RangeError('Camera focus must be finite.');
         this.navigationIntent('focus');
+        this.residentAimY = undefined;
         this.desired.set(point.x, this.desired.y, point.z);
         this.clampFocus();
-        if (this.height) this.desired.y = Math.max(0, this.height(this.desired.x, this.desired.z));
+        this.updateTerrainAim();
     }
-    private setZoom(value:number){this.zoom=MathUtils.clamp(value,this.minimumZoom,worldConfig.camera.maxZoom);}
+    private aimAtResident(x: number, y: number, pointerType: 'mouse' | 'touch') {
+        const point = this.residentZoom?.pick(x, y, pointerType);
+        if (!point) return;
+        this.desired.x = point.x;
+        this.desired.z = point.z;
+        this.clampFocus();
+        this.residentAimY = point.y;
+        this.updateTerrainAim();
+    }
+    private updateTerrainAim(ground = this.height?.(this.desired.x, this.desired.z)) {
+        if (ground === undefined || !Number.isFinite(ground)) return;
+        ground = Math.max(0, ground);
+        const profile = this.residentZoom;
+        const weight = profile ? 1 - MathUtils.smoothstep(this.zoom, profile.minZoom, worldConfig.camera.minZoom) : 0;
+        this.desired.y = MathUtils.lerp(ground, this.residentAimY ?? ground + (profile?.aimHeight ?? 0), weight);
+    }
+    private setZoom(value: number) {
+        const previous = this.zoom;
+        this.zoom = MathUtils.clamp(value, this.minimumZoom, worldConfig.camera.maxZoom);
+        if (this.residentZoom && this.zoom !== previous && Math.min(previous, this.zoom) < worldConfig.camera.minZoom)
+            this.updateTerrainAim();
+    }
     private navigate(x:number,y:number,pointerType:'mouse'|'touch'='mouse'){
         if(this.select?.(x,y,pointerType))return;
         const rect=this.canvas.getBoundingClientRect();
@@ -275,10 +316,12 @@ export class RTSCameraController {
             this.ray.intersectObject(this.surface, false)[0]?.point : terrainPoint;
         const point = intersection ?? this.ray.ray.intersectPlane(this.fallback, this.hit);
         if(!point)return;
+        this.residentAimY = undefined;
         this.desired.set(point.x,Math.max(0,point.y),point.z);this.clampFocus();
+        this.updateTerrainAim(point.y);
     }
     private clampFocus(){const b=this.bounds;this.desired.x=MathUtils.clamp(this.desired.x,b.minX,b.maxX);this.desired.z=MathUtils.clamp(this.desired.z,b.minZ,b.maxZ);}
-    private pan(x:number,z:number){if(x===0&&z===0)return;this.desired.x+=x*Math.cos(this.angle)+z*Math.sin(this.angle);this.desired.z+=-x*Math.sin(this.angle)+z*Math.cos(this.angle);this.clampFocus();if(this.height)this.desired.y=Math.max(0,this.height(this.desired.x,this.desired.z));}
+    private pan(x:number,z:number){if(x===0&&z===0)return;this.residentAimY=undefined;this.desired.x+=x*Math.cos(this.angle)+z*Math.sin(this.angle);this.desired.z+=-x*Math.sin(this.angle)+z*Math.cos(this.angle);this.clampFocus();this.updateTerrainAim();}
     /** Read-only presentation diagnostics; no simulation or saved camera state. */
     inspectClearance() {
         return this.clearanceDiagnostic && { ...this.clearanceDiagnostic,

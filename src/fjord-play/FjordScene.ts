@@ -221,7 +221,17 @@ export function createFjordScene(options: {
     const portraits = new ResidentPortraitStudio(renderer, undefined,
         input => humans.create(input.dna, input.profile, input.presentation, input.face),
         operation => diagnostics ? diagnostics.draw(renderer, 'portrait', operation) : operation());
-    const controller = new RTSCameraController(camera, canvas, 'pan');
+    const controller = new RTSCameraController(camera, canvas, 'pan', {
+        ...fjordPresentation.residentZoom,
+        pick(x, y, pointerType) {
+            const hit = layer?.pick(camera, x, y, canvas.getBoundingClientRect(), pointerType);
+            const bounds = hit?.kind === 'persona' && layer?.bounds('persona:' + hit.id);
+            if (!bounds) return;
+            const target = bounds.getCenter(new Vector3());
+            target.y = bounds.min.y + (bounds.max.y - bounds.min.y) * .63;
+            return target;
+        },
+    });
     const weddingCamera = new WeddingCamera(camera, controller, point => {
         const ground = world?.movement.heightAt(point.x, point.z);
         return ground !== undefined && Number.isFinite(ground) && point.y >= ground + 1.8 &&
