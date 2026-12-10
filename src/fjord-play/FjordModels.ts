@@ -65,8 +65,9 @@ export class FjordModels {
             if (!actor.human.clips.some(c => c.name === 'Walking'))
                 this.diagnostics.push(entity.id + ': missing Walking source clip; stable Idle pose fallback.');
             actor.human.setAnimation('Idle');
-            actor.pace = actor.groundSpeed * profile.motion.cadence;
-            actor.runPace = (actor.runGroundSpeed ?? 0) * profile.motion.cadence;
+            const gaitCadence = profile.motion.cadence * actor.human.figure.studyHead.gaitCadenceScale;
+            actor.pace = actor.groundSpeed * gaitCadence;
+            actor.runPace = (actor.runGroundSpeed ?? 0) * gaitCadence;
             actor.state = 'Idle';
         }
         await this.wardrobe.reconcile(actor.human, entity, observe);

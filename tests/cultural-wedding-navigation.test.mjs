@@ -13,6 +13,7 @@ const { loadBakedCampaignIsland } = load('../src/fjord-play/BakedCampaignIsland.
 const { LivingWorldController } = load('../src/fjord-play/LivingWorldController.ts');
 const { CulturalPresentation } = load('../src/fjord-play/CulturalPresentation.ts');
 const { inspectClanDiscovery, discoveryAt } = load('../src/simulation/ClanDiscovery.ts');
+const { humanPreviewGroundSpeed } = load('../src/character-lab/HumanPreviewPace.ts');
 
 // Golden Bodyfit v17 body/DNA gait measurements from the saved review campaign. These are
 // navigation inputs, not claims about browser rendering, wardrobe or audio performance.
@@ -198,21 +199,26 @@ test('the in-game Golden Bodyfit resident prepares Running pace and matches play
     const models = new Models(new Assets());
     try {
         const shared = SharedSettlement.restore(checkpoint, 'fjord');
-        const entity = shared.fjord.readProjection().entities.find(item => item.id === 'founder-1');
+        const residents = shared.fjord.readProjection().entities.filter(item => item.kind === 'persona' && item.dna && item.transform);
+        const entity = residents.find(item => item.id === 'founder-1');
         const model = await models.create(entity);
         assert.equal(model.userData.bodySource, 'fjordside-golden-bodyfit-v17');
         const walk = models.pace(model);
         const run = models.pace(model, 'Run');
         assert.ok(run > 2 * walk && run < 4.5,
             'Running must use the actual faster source gait, not a presentation speed multiplier');
+        assert.ok(Math.abs(walk - measuredPaces['founder-1']) < .001);
         assert.ok(Math.abs(run - measuredRunPaces['founder-1']) < .001);
-        const cadence = 1.0108; // Recorded native DNA cadence for founder-1 in the V2 fixture.
+        // Check the fitted feet at their actual world scale against the campaign's
+        // recorded travel speed. The larger stride needs a slower animation clock.
+        const runGroundSpeed = humanPreviewGroundSpeed(models.weddingResident(model), 'Run');
+        assert.ok(runGroundSpeed > 0);
         models.animate(model, 'Run', run, .1);
         assert.equal(model.userData.motion.sourceClip, 'Running');
         assert.equal(model.userData.motion.clip, 'Run');
         const firstTime = model.userData.motion.clipTime;
         models.animate(model, 'Run', run / 2, .1);
-        assert.ok(Math.abs(model.userData.motion.clipTime - firstTime - .05 * cadence) < 1e-6,
+        assert.ok(Math.abs(model.userData.motion.clipTime - firstTime - .05 * run / runGroundSpeed) < 1e-6,
             'The same Run clip must slow with the actual physical speed');
         const pausedTime = model.userData.motion.clipTime;
         models.animate(model, 'Run', run, 0);
@@ -232,12 +238,17 @@ test('the in-game Golden Bodyfit resident prepares Running pace and matches play
         model.position.set(13, 2, -7);
         model.rotation.set(.1, .5, .2);
         const position = model.position.clone(), rotation = model.quaternion.clone();
-        const other = shared.fjord.readProjection().entities.find(item => item.id === 'founder-6');
+        const other = residents.find(item => item.id === 'founder-6');
         await models.reconcile(model, other);
         assert.ok(model.position.distanceTo(position) < 1e-9);
         assert.ok(model.quaternion.angleTo(rotation) < 1e-7,
             'Golden gait preparation must restore the existing world pose');
-        assert.ok(Math.abs(models.pace(model, 'Run') - measuredRunPaces['founder-6']) < .001);
+        assert.equal(residents.length, Object.keys(measuredPaces).length);
+        for (const resident of residents) {
+            await models.reconcile(model, resident);
+            assert.ok(Math.abs(models.pace(model) - measuredPaces[resident.id]) < .001, resident.id + ' walking pace');
+            assert.ok(Math.abs(models.pace(model, 'Run') - measuredRunPaces[resident.id]) < .001, resident.id + ' running pace');
+        }
     } finally {
         models.dispose();
         for (const [key, value] of Object.entries(previous)) {

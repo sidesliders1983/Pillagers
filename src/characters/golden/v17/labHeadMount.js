@@ -22,7 +22,8 @@ export function mountStudyHead(study, root, rig, collar, bones, soleY, adultHeig
   const referenceScale = bodyLength * share / ((1 - share) * (crownY - base.y));
   const neckLength = (chinY - base.y) * referenceScale;
   const skullLength = crownY - chinY;
-  let headLength = skullLength * referenceScale;
+  const referenceHeadLength = skullLength * referenceScale;
+  let headLength = referenceHeadLength;
   if (adultHeightInHeads !== undefined) {
     // Sole to chin is the body's fixed reference. Keep the exposed neck as
     // fitted and ease from the reviewed age-12 head into adult proportions.
@@ -76,6 +77,9 @@ export function mountStudyHead(study, root, rig, collar, bones, soleY, adultHeig
   root.add(join);join.bind(rig.skeleton);
   return {
     study, join, parts, scale, standingHeight,
+    // The game normalizes the entire rig to saved stature. When that stretches
+    // the legs, proportionally slower footfalls keep the resident's travel speed.
+    gaitCadenceScale: standingHeight / (bodyLength + neckLength + referenceHeadLength),
     proportions: { heightInHeads: standingHeight / headLength, neckInHeads: neckLength / headLength },
     setSurface(mode,silhouetteMaterial) {
       if(mode==='silhouette') {

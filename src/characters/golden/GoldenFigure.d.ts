@@ -38,7 +38,7 @@ export interface GoldenFigure {
     meshes: Record<string, Mesh> & { body: SkinnedMesh };
     studyHead: {
         study: { root: Group; meshes: { head: Mesh; neck: Mesh; ears: Group; hair: Group; braid: Group; brows: Group; facialHair: Group }; recipe: GoldenHead };
-        join: SkinnedMesh; parts: Mesh[]; scale: number; standingHeight: number;
+        join: SkinnedMesh; parts: Mesh[]; scale: number; standingHeight: number; gaitCadenceScale: number;
         setGroom(hair: boolean, brows: boolean, beard: boolean): void;
     };
     readonly headwear: GoldenPartStats | null;
