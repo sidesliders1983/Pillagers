@@ -274,7 +274,7 @@ test('leaving a held ready pose restores the exact native Idle translations even
     } finally { human.dispose(); reference.dispose(); }
 });
 
-test('the actual scene and native model restore the same recorded pose after ordinary animation despite scene diagnostics sharing userData', async () => {
+test('the actual scene and Golden resident restore the same recorded pose after ordinary animation despite scene diagnostics sharing userData', async () => {
     const previousFetch = globalThis.fetch;
     globalThis.fetch = async url => String(url).startsWith('blob:') ? previousFetch(url) :
         new Response(await readFile('public' + String(url).split('?')[0]));
@@ -305,7 +305,9 @@ test('the actual scene and native model restore the same recorded pose after ord
         layer.advance(motion, 0, false);
         const model = layer.root.children.find(child => child.userData.canonical?.id === entity.id);
         assert.ok(model && !model.userData.placeholder);
-        const bones = model.getObjectByName('mixamorigHips');
+        assert.equal(model.userData.bodySource, 'fjordside-golden-bodyfit-v17');
+        const bones = model.getObjectByName('Hips');
+        assert.ok(bones?.isBone, 'Expected the hip joint of the resident in the scene');
         const pose = () => {
             const points = [];
             bones.traverse(bone => { if (bone.isBone) points.push([...bone.position, ...bone.quaternion]); });
@@ -315,7 +317,7 @@ test('the actual scene and native model restore the same recorded pose after ord
         models.animate(model, 'Idle', 0, 0);
         layer.advance(motion, 0, false);
         assert.deepEqual(pose(), expected,
-            'A diagnostic request object cannot be mistaken for an already installed native pose');
+            'A diagnostic request object cannot be mistaken for an already installed pose');
         assert.equal(model.userData.motion.sourceClip, 'Attack');
         assert.equal(model.userData.motion.presentationTick, 104);
         assert.deepEqual(models.diagnostics, []);
