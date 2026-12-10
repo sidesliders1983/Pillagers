@@ -2,7 +2,12 @@ import type { AnimationClip } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetDigest } from './AssetDigest';
 import { humanCulturalAnimations, type CulturalAnimationName } from './HumanCulturalAnimations';
-import type { MeshyHuman } from './MeshyHuman';
+interface CulturalActor {
+    readonly isDisposed: boolean;
+    hasPresentationClip?(name:string): boolean;
+    registerPresentationClips?(clips:readonly AnimationClip[]): boolean;
+    playPresentationClip(name:string): boolean;
+}
 
 export interface CulturalMotionRequest { eventId: string; visible: boolean; }
 
@@ -18,7 +23,7 @@ export class CulturalMotion {
     private generation = 0;
     private failed = false;
     private disposed = false;
-    private plays = new WeakMap<MeshyHuman, {
+    private plays = new WeakMap<CulturalActor, {
         key: string;
         result: Promise<boolean>;
     }>();
@@ -36,15 +41,16 @@ export class CulturalMotion {
         return this.disposed || generation !== this.generation ? null : clips;
     }
 
-    async play(human: MeshyHuman, clip: CulturalAnimationName, request: CulturalMotionRequest) {
+    async play(human: CulturalActor, clip: CulturalAnimationName, request: CulturalMotionRequest) {
         if (this.disposed || human.isDisposed || !request.visible || !request.eventId.trim()) return false;
         const generation = this.generation;
         const key = request.eventId + ':' + clip;
         const previous = this.plays.get(human);
         if (previous?.key === key) return previous.result;
-        const result = this.prepare(request).then(clips => {
+        const result = human.hasPresentationClip?.(clip) ? Promise.resolve().then(() =>
+            !this.disposed && generation === this.generation && !human.isDisposed && human.playPresentationClip(clip)) : this.prepare(request).then(clips => {
             if (!clips || this.disposed || generation !== this.generation || human.isDisposed) return false;
-            return human.registerPresentationClips(clips) && human.playPresentationClip(clip);
+            return Boolean(human.registerPresentationClips?.(clips) && human.playPresentationClip(clip));
         });
         this.plays.set(human, { key, result });
         return result;

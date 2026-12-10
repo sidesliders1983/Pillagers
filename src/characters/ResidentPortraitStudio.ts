@@ -1,10 +1,11 @@
-import { equipmentPortraitFrame } from './EquipmentPortraitFraming';
+import { equipmentPortraitFrame, goldenPortraitDistance } from './EquipmentPortraitFraming';
+import type { ResidentRig } from './golden/GoldenRigView';
 import { ACESFilmicToneMapping, Color, DirectionalLight, HalfFloatType, HemisphereLight,
     PerspectiveCamera, Scene, SRGBColorSpace, Vector3, Vector4, WebGLRenderTarget,
     type WebGLRenderer } from 'three';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { BodySurface, SurfaceAnchor } from './BodyFitAdapter';
-import { meshyHumanFactory, type MeshyHuman } from './MeshyHuman';
+import { meshyHumanFactory } from './MeshyHuman';
 import { closestSurface } from './MeshyBodyFitAdapter';
 import type { PortraitRequest } from './CharacterPortraits';
 import { worldResidentDetail } from '../config/PresentationQuality';
@@ -13,7 +14,8 @@ const anchors = new WeakMap<BodySurface, SurfaceAnchor[]>();
 
 /** Evaluate just the twelve source corners framing the head, not a posed copy
  * of every body vertex. Native coverage retains these source correspondences. */
-function headFrame(human: MeshyHuman) {
+function headFrame(human: ResidentRig) {
+    if ('rigView' in human) return human.rigView.headFrame();
     const fit = human.fit;
     let points = anchors.get(fit.source);
     if (!points) {
@@ -74,7 +76,7 @@ export class ResidentPortraitStudio {
 
     constructor(private renderer: WebGLRenderer,
         private encode: (pixels: Uint8Array, size: number) => string = png,
-        private create: (input: PortraitRequest) => Promise<MeshyHuman> = input =>
+        private create: (input: PortraitRequest) => Promise<ResidentRig> = input =>
             meshyHumanFactory.create(input.dna, worldResidentDetail.lod, input.profile,
                 input.presentation, input.face),
         private draw: (operation: () => void) => void = operation => operation()) {
@@ -83,7 +85,7 @@ export class ResidentPortraitStudio {
             this.key, this.rim, this.key.target, this.rim.target);
     }
 
-    async render(input: PortraitRequest, resident?: MeshyHuman) {
+    async render(input: PortraitRequest, resident?: ResidentRig) {
         if (this.disposed) return undefined;
         if (resident) return this.capture(resident, input.pixelRatio, input.framing);
         // An archived/indoor resident may have no live world model. Keep that
@@ -98,7 +100,7 @@ export class ResidentPortraitStudio {
         }
     }
 
-    capture(human: MeshyHuman, pixelRatio = 1, framing: PortraitRequest['framing'] = 'face') {
+    capture(human: ResidentRig, pixelRatio = 1, framing: PortraitRequest['framing'] = 'face') {
         if (this.disposed) throw new Error('Portrait studio is disposed.');
         const size = Math.round(128 * Math.min(1.5, Math.max(1, pixelRatio)));
         if (!this.target || this.target.width !== size) {
@@ -129,11 +131,12 @@ export class ResidentPortraitStudio {
             root.visible = true;
             this.scene.updateMatrixWorld(true);
             const frame = headFrame(human);
-            const height = human.root.userData.universalHumanProfile.height as number;
             const equipment = framing !== 'face'
                 ? equipmentPortraitFrame(human, frame, this.camera.fov, framing === 'equipment-full') : undefined;
             const target = equipment?.target ?? frame.target;
-            const distance = equipment?.distance ?? .56 * Math.max(.75, height / 1.4) * root.getWorldScale(new Vector3()).y;
+            const distance = equipment?.distance ?? ('rigView' in human
+                ? goldenPortraitDistance(human.rigView.scalp, frame, this.camera.fov)
+                : .56 * Math.max(.75, root.userData.universalHumanProfile.height / 1.4) * root.getWorldScale(new Vector3()).y);
             this.camera.position.copy(target)
                 .addScaledVector(frame.forward, Math.SQRT1_2 * distance)
                 .addScaledVector(frame.across, Math.SQRT1_2 * distance)

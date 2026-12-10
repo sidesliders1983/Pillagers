@@ -4,8 +4,9 @@ import { JSDOM } from 'jsdom';
 import { Group, PerspectiveCamera, Vector3 } from 'three';
 import { loadDOMSource } from './load-dom-source.mjs';
 const { RTSCameraController } = loadDOMSource('../src/camera/RTSCameraController.ts');
+const { fjordPresentation } = loadDOMSource('../src/config/FjordPresentation.ts');
 
-function fixture(action) {
+function fixture(action, residentZoom) {
     const dom = new JSDOM('<canvas></canvas>', { pretendToBeVisual: true });
     const names = ['window', 'document', 'AbortController', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement'];
     const previous = Object.fromEntries(names.map(name => [name, globalThis[name]]));
@@ -13,7 +14,7 @@ function fixture(action) {
     const canvas = document.querySelector('canvas');
     canvas.setPointerCapture = () => {};
     const camera = new PerspectiveCamera(45, 1.6, .1, 2000);
-    const controller = new RTSCameraController(camera, canvas, 'pan');
+    const controller = new RTSCameraController(camera, canvas, 'pan', residentZoom);
     controller.setView({ position: [12, 10, 15], target: [0, 1, 0] });
     try { action({ dom, canvas, camera, controller }); }
     finally { controller.dispose(); dom.window.close(); Object.assign(globalThis, previous); }
@@ -44,6 +45,59 @@ function pointer(dom, canvas, type, x, y, options = {}) {
         Object.defineProperty(event, name, { value });
     canvas.dispatchEvent(event);
 }
+
+test('village pinch frames the resident under the fingers once per spread and restores the overview', () => {
+    const picked = [];
+    const subject = new Vector3(3, 3.13, -2);
+    fixture(({ dom, canvas, camera, controller }) => {
+        camera.aspect = 390 / 720;
+        camera.updateProjectionMatrix();
+        controller.setNavigationSurface(new Group(), new Vector3(0, 2, 0), undefined, () => 2);
+        controller.setView({ position: [0, 14, 10.5], target: [0, 2, 0] });
+        const heightOnScreen = (x, z) => {
+            camera.updateMatrixWorld();
+            return (new Vector3(x, 3.8, z).project(camera).y - new Vector3(x, 2, z).project(camera).y) / 2;
+        };
+        const oldHeight = heightOnScreen(0, 0);
+        const touch = (type, id, x) => pointer(dom, canvas, type, x, 350, { pointerId: id, pointerType: 'touch' });
+        controller.setSelectionHandler(() => assert.fail('Spreading must never open the management panel'));
+        for (let gesture = 0; gesture < 2; gesture++) {
+            touch('pointerdown', 1, 150); touch('pointerdown', 2, 210);
+            touch('pointermove', 1, 45); touch('pointermove', 2, 315);
+            touch('pointerup', 1, 45); touch('pointerup', 2, 315);
+            controller.update(4);
+        }
+        assert.deepEqual(picked, [[180, 350, 'touch'], [180, 350, 'touch']]);
+        assert.ok(controller.focus.distanceTo(subject) < 1e-6);
+        const clearance = controller.inspectClearance();
+        assert.equal(clearance.requestedZoom, fjordPresentation.residentZoom.minZoom);
+        assert.ok(clearance.groundClearance >= 2);
+        const nearHeight = heightOnScreen(subject.x, subject.z);
+        assert.ok(nearHeight > .45 && nearHeight > oldHeight * 4);
+        for (const y of [2, 3.8])
+            assert.ok(Math.abs(new Vector3(subject.x, y, subject.z).project(camera).y) < .9);
+        const pose = { position: camera.position.toArray(), target: controller.focus.toArray() };
+        controller.setView(pose);
+        controller.update(4);
+        assert.ok(camera.position.distanceTo(new Vector3(...pose.position)) < 1e-6);
+        assert.ok(controller.focus.distanceTo(subject) < 1e-6);
+        canvas.dispatchEvent(new dom.window.WheelEvent('wheel', { deltaY: 10000 }));
+        controller.update(4);
+        assert.equal(controller.inspectClearance().requestedZoom, 110);
+        assert.ok(Math.abs(controller.focus.y - 2) < 1e-6);
+        controller.home();
+        controller.update(4);
+        assert.equal(controller.inspectClearance().requestedZoom, 62);
+        assert.ok(controller.focus.distanceTo(new Vector3(0, 2, 0)) < 1e-6);
+        canvas.dispatchEvent(new dom.window.WheelEvent('wheel', { deltaY: -10000, clientX: 90, clientY: 380 }));
+        controller.update(4);
+        assert.equal(controller.inspectClearance().requestedZoom, fjordPresentation.residentZoom.minZoom);
+        assert.ok(Math.abs(controller.focus.y - (2 + fjordPresentation.residentZoom.aimHeight)) < 1e-6);
+    }, { ...fjordPresentation.residentZoom, pick: (x, y, type) => {
+        picked.push([x, y, type]);
+        return type === 'touch' ? subject : undefined;
+    } });
+});
 
 for (const gesture of ['pan', 'rotate', 'pinch', 'swipe', 'keyboard', 'escape', 'home', 'focus'])
     test('native ' + gesture + ' yields presentation ownership on its first meaningful input', () => {

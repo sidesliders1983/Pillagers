@@ -9,7 +9,7 @@ import {identitySample} from '../characters/seededRandom';
 import {characterAppearance} from '../characters/CharacterAppearance';
 import {femaleHairAssets} from '../characters/FemaleHairCatalog';
 import type {FjordEntity} from './FjordProjection';
-import type {MeshyHuman, MeshyHumanFactory} from '../characters/MeshyHuman';
+import type { Group, Object3D } from 'three';
 
 const bare = {...defaultCharacterPresentation, hair: 'none', beard: 'none', outfit: 'none'};
 export const fjordClothingSets = Object.freeze({
@@ -47,8 +47,8 @@ export const fjordHairAssets: readonly string[] = [...fjordMaleHairAssets, ...fj
 
 /** Adult women use the fitted female styles; men's and children's existing streams stay stable. */
 export function fjordHairAsset(entity: Pick<FjordEntity, 'kind' | 'dna'>): string {
-    if (entity.kind !== 'persona' || !entity.dna || entity.dna.age < 6) return 'none';
-    // Long hair has adult-only source bindings. Preserve children's existing short variants.
+    if (entity.kind !== 'persona' || !entity.dna || entity.dna.age < 3) return 'none';
+    // The youngest v17 surface has its own scalp fit. All children share the short-style seed stream.
     const adult = entity.dna.age >= 18;
     const female = adult && entity.dna.sex === 'female';
     const assets = female ? fjordFemaleHairAssets : adult ? fjordMaleHairAssets : fjordShortHairAssets;
@@ -165,12 +165,22 @@ interface WardrobeState {
 }
 
 /** Per-instance equipment changes finish before scene reconciliation and share cached source assets. */
-export class FjordWardrobe {
-    private states = new WeakMap<MeshyHuman, WardrobeState>();
-    constructor(private factory: MeshyHumanFactory, private report: (message: string) => void) {}
+interface WardrobeResident {
+    root: Object3D;
+    readonly isDisposed: boolean;
+    readonly equipRevision: number;
+    readonly fit?: {readonly modules: ReadonlyMap<string, Group>};
+    setOccupationToolsVisible?(visible: boolean): void;
+}
+interface WardrobeFactory<T> {
+    equip(human:T, presentation:CharacterPresentation, observe?:CharacterPreparationObserver):Promise<void>;
+}
+export class FjordWardrobe<T extends WardrobeResident = WardrobeResident> {
+    private states = new WeakMap<T, WardrobeState>();
+    constructor(private factory: WardrobeFactory<T>, private report: (message: string) => void) {}
 
     /** Ceremony visibility changes reuse installed tools, without another equip/refit operation. */
-    setToolsVisible(human: MeshyHuman, visible: boolean) {
+    setToolsVisible(human: T, visible: boolean) {
         if (human.isDisposed) return;
         let state = this.states.get(human);
         if (!state) {
@@ -180,14 +190,18 @@ export class FjordWardrobe {
         if (state.toolsVisible === visible && state.toolsRevision === human.equipRevision) return;
         state.toolsVisible = visible;
         state.toolsRevision = human.equipRevision;
-        for (const [id, group] of human.fit.modules)
+        if(human.setOccupationToolsVisible){human.setOccupationToolsVisible(visible);return;}
+        for (const [id, group] of human.fit?.modules ?? [])
             if (id.startsWith('equipment/occupation-')) group.visible = visible;
     }
 
-    async reconcile(human: MeshyHuman, entity: FjordEntity, observe?: CharacterPreparationObserver) {
+    async reconcile(human: T, entity: FjordEntity, observe?: CharacterPreparationObserver) {
         if (human.isDisposed) return;
         const selected = fjordClothingSet(entity);
         const presentation = fjordWardrobePresentation(entity);
+        // The studio's legacy Meshy LODs first have fitted hair at six.
+        // Golden residents have their own fitted scalp from age three.
+        if (human.fit && entity.dna && entity.dna.age < 6) presentation.hair = 'none';
         const key = JSON.stringify(presentation);
         let state = this.states.get(human);
         if (!state) {

@@ -1,5 +1,6 @@
 /** Presentation-only treatment for the canonical Fjord. Other worlds retain their lighting. */
 export const fjordPresentation = {
+    residentZoom: { minZoom: 2.6, aimHeight: 1.15 },
     // Nordic treatment C approved after the fixed-state daylight and snow review (#191).
     fogProfile: 'nordic',
     lighting: {

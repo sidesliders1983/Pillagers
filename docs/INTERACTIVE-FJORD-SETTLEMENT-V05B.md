@@ -36,6 +36,10 @@ in. Scroll still zooms and WASD/arrows pan. The Fjord prototype uses the same co
 Selection highlighting belongs to the renderer; commands are submitted only by explicit
 management buttons. Available forms are shared with the existing 2D settlement.
 
+In Fjord Play, spread two fingers with a resident between them or scroll up with the
+pointer over a resident to centre the close-up on their upper body. Repeat to see faces
+and equipment in the village. Pinch inward or scroll down to return to the wider view.
+
 The right management panel has a **▲** collapse button at its upper-right corner. Collapsing
 leaves a **▼** button in the same position beneath the header; both have a 44px touch target.
 The canvas keeps its viewport and receives gestures in the uncovered area. Clock updates retain
