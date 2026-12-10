@@ -327,6 +327,9 @@ export class LivingWorldController {
         this.communityReservations = communityReservations;
         this.ground = ground;
         const active = entities.filter(e => e.transform && e.status.living !== false && !e.status.combatDeath && !e.status.aboardShip && !e.status.mining && (e.kind === 'persona' || e.kind === 'cattle'));
+        if (this.ambientActivities && this.metrics.activeSeconds === 0 &&
+            active.some(e => e.kind === 'persona' && !e.status.presence))
+            this.nextPresenceEncounter = .45 + (this.meetingRandom % 300) / 1000;
         // These are the same plot/anchor/path clearances applied by the scene's nature reconciler.
         const cleared = [{ ...this.campfire.transform, halfWidth: this.campfire.clearingRadius,
             halfDepth: this.campfire.clearingRadius }, ...communityReservations.map(communityHearthObstacleBounds),
@@ -464,7 +467,7 @@ export class LivingWorldController {
                 if (agent.presenceFrame) this.social.cancel(agent.key, 'route-owner-changed');
                 agent.presenceFrame = undefined;
             }
-            if (!presence && !entity.status.expedition && !this.safe(agent, agent)) {
+            if (!presence && !agent.familyVisit && !entity.status.expedition && !this.safe(agent, agent)) {
                 this.social.remove(agent.key);
                 agent.x = p.x;
                 agent.z = p.z;
@@ -478,7 +481,8 @@ export class LivingWorldController {
             Number(existing.has(a.key)) - Number(existing.has(b.key)));
         for (const actor of actors) {
             // Actual fenced yard support is bound afterwards by the loaded source layer.
-            if (actor.entity.status.presence || actor.entity.status.grazingZone === 'yard' || this.bodyClearance(actor, actor)) continue;
+            if (actor.entity.status.presence || actor.familyVisit ||
+                actor.entity.status.grazingZone === 'yard' || this.bodyClearance(actor, actor)) continue;
             let point: Point2 | undefined;
             for (let radius = .25; radius <= 3 && !point; radius += .25)
                 for (let direction = 0; direction < 32 && !point; direction++) {
@@ -1206,8 +1210,11 @@ export class LivingWorldController {
     private encounterActor(a: Agent, checkPresence = false) {
         const presence = a.entity.status.presence;
         const frame = a.presenceFrame;
-        const stationary = !!(checkPresence && presence && !presence.moving && presence.routeComplete !== false && frame &&
-            (frame.distance === 0 || frame.elapsed >= frame.duration));
+        const stationary = checkPresence && (presence ?
+            !!(!presence.moving && presence.routeComplete !== false && frame &&
+                (frame.distance === 0 || frame.elapsed >= frame.duration)) :
+            this.ambientActivities && a.state === 'Idle' && a.wait > .3 && !a.path.length && !a.detour.length &&
+                !a.visit && (!a.entity.status.workEligible || a.visitDelay > 4));
         const next = a.detour[0] ?? a.path[0];
         const distance = next ? Math.hypot(next.x - a.x, next.z - a.z) : 0;
         const pace = this.runningApproach(a) ? a.runPace! : a.pace;

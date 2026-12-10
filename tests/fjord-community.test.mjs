@@ -49,13 +49,14 @@ function setup(fixture, people, enable = true) {
     return { motion, reconcile };
 }
 
-function familyWalk(kind, first, second) {
+function familyWalk(kind, first, second, legacy = false) {
     const f = community();
     const goal = position(second.transform);
     for (let step = 0; step < 16; step++) {
         const angle = step * Math.PI / 8;
         const start = { x: goal.x + 2.35 * Math.sin(angle), z: goal.z + 2.35 * Math.cos(angle) };
         const people = [settled(first, start, angle + Math.PI), settled(second, goal)];
+        if (legacy) for (const actor of people) delete actor.status.presence;
         const { motion, reconcile } = setup(f, people);
         if (!motion.inspect().every(a => a.walkable)) continue;
         for (let frame = 0; frame < 100; frame++) {
@@ -127,6 +128,14 @@ test('a waiting family visit cancels when a child leaves and a new walk proceeds
     assert.deepEqual(position(motion.inspect()[0]), position(walker));
     advance(motion, 2);
     assert.deepEqual(position(motion.inspect()[0]), start);
+});
+
+test('older campaigns can schedule an outdoor family check during an idle gap', () => {
+    const f = community();
+    const { motion, walker, goal } = familyWalk('parentCheck', f.parent, f.child, true);
+    assert.equal(walker.state, 'Walk');
+    assert.ok(distance(walker, goal) < 2.35);
+    assert.equal(motion.inspectMetrics().reservations, 1);
 });
 
 test('an existing couple greets after separation and a lit campfire hosts a short ambient pause', () => {
