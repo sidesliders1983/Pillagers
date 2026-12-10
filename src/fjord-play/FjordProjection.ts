@@ -22,7 +22,7 @@ import { houseAssetFor, type HouseSize } from '../config/HousingAssets';
 import { projectFjordCalendar } from './FjordCalendar';
 import { seasonBlend } from '../config/timeVisualization';
 import type { CharacterDNA } from '../characters/CharacterDNA';
-import { inspectWork, inspectCattle, inspectWeather, landingSummary, personaAge, personaAway, isProvidingCare } from '../simulation/SimulationCore';
+import { inspectWork, inspectCattle, inspectWeather, inspectCampfire, landingSummary, personaAge, personaAway, isProvidingCare } from '../simulation/SimulationCore';
 import type { SimulationState } from '../simulation/SimulationCore';
 import type { EntityKind } from '../play/SettlementView';
 import type { Bounds2, Point2, WorldBlueprint } from '../world-generation/WorldBlueprint';
@@ -114,6 +114,10 @@ export interface FjordEntity {
         sheltered?: boolean;
         overcrowding?: number;
         parentIds?: string[];
+        householdId?: string;
+        homeCenter?: Point2;
+        partnerId?: string | null;
+        campfireLit?: boolean;
         indoorReason?: 'young-child' | 'childcare' | 'awaiting-exterior' | null;
         grazingZone?: 'yard' | 'overflow' | 'exposed';
     };
@@ -342,7 +346,8 @@ export function projectFjordSettlement(state: SimulationState, world: WorldBluep
         entities.push({ kind, id, label, asset, transform: transform ? { ...transform } : null, status,
             selectionKey: kind + ':' + id, ...(plot ? { plot: { ...plot } } : {}) });
     };
-    add('campfire', campfire.id, 'Settlement campfire', 'stoneCampfire', campfire.transform, { living: false });
+    add('campfire', campfire.id, 'Settlement campfire', 'stoneCampfire', campfire.transform,
+        { living: false, campfireLit: inspectCampfire(state).lit });
     // Cache positions by resident/animal and assignment. New arrivals never move survivors.
     const allocatePoint = (key: string, preferred: {
         x: number;
@@ -472,6 +477,8 @@ export function projectFjordSettlement(state: SimulationState, world: WorldBluep
                 { living: true, mining: !!miner, presence, encounter, expedition: mission?.id, expeditionWalking: partyPoint?.moving ?? false,
                     aboardShip: transport?.shipId, aboardAnchor: transport ? aboardAnchor : undefined,
                     sex: p.dna.sex, age, indoorReason, occupation: p.occupation, equipment: equipmentFor(state, id),
+                    parentIds: [...p.parentIds], householdId: home.id, partnerId: p.partnerId,
+                    homeCenter: plot ? { x: plot.x, z: plot.z } : undefined,
                     workEligible: state.mechanics ? inspectWork(state, id).reason === null : false,
                     atPhysicalWork: residentAtFortificationWork(state, id),
                     workHomeId: residence?.buildingId ?? undefined });

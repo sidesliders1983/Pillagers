@@ -564,6 +564,7 @@ export function createFjordScene(options: {
             cleared.clear();
             motion = new LivingWorldController(campaign.blueprint, discovery ?
                 (x, z) => !knownTerrain || discoveryAt(knownTerrain, x, z) !== 'unknown' : undefined);
+            motion.enableAmbientActivities();
             culture = new CulturalPresentation(session.readSnapshot(), motion, fire.transform);
             rivalScene?.dispose();
             rivalScene = new RivalScene(blueprint, models!, () => knownTerrain, decorateMaterials,

@@ -2,6 +2,7 @@ import { WaypointQueue } from './WaypointQueue';
 import { livestockPresentation } from '../characters/LivestockPresentation';
 import { passConversation, passNeighbours } from '../systems/ResidentPassing';
 import { SocialEncounters, residentMovementConfig, turnToward } from '../systems/SocialEncounters';
+import type { Meeting } from '../systems/SocialEncounters';
 import { settlementCampfire, type SettlementCampfire } from './SettlementCampfire';
 import type { FjordEntity, FjordPlot } from './FjordProjection';
 import type { FjordGround } from './FjordGround';
@@ -41,6 +42,11 @@ type OccupationClip = 'Farm' | 'Attack' | 'Doze';
 type Visit = { target: Point2; face: Point2; source: string; phase: 'approach' | 'activity' | 'home';
     clip: OccupationClip | 'Idle'; remaining: number; travelRemaining?: number;
     checkpoint?: Point2; checkpointSeconds?: number };
+type FamilyVisit = { from: Point2; target: Point2; phase: 'approach' | 'meet' | 'return'; seconds: number; rejoin?: Point2 };
+const familyReach = 2.8;
+const playHomeRadius = 12;
+const distanceBetween = (a: Point2, b: Point2) => Math.hypot(a.x - b.x, a.z - b.z);
+const isChild = (age?: number) => (age ?? 16) < 16;
 type Agent = {
     key: string;
     kind: string;
@@ -73,6 +79,8 @@ type Agent = {
     pace: number;
     runPace: number | null;
     presenceFrame?: { updatedAt: number; route: Point2[]; distance: number; elapsed: number; duration: number };
+    familyVisit?: FamilyVisit;
+    separatedFromPartner?: string;
     expeditionGoal?: Point2;
     failedRoutes: Map<string, { context: string; expires: number; reason: string }>;
 };
@@ -99,12 +107,16 @@ export class LivingWorldController {
     private gathering?: { eventId: string; participants: Map<string, GatheringParticipant> };
     private gatheringReturns = new Map<string, GatheringReturn>();
     private agents = new Map<string, Agent>();
+    private familyWalkers = new Set<Agent>();
     private presenceTickSeconds = .5;
     setPresenceTickSeconds(seconds: number) {
         if (Number.isFinite(seconds) && seconds > 0) this.presenceTickSeconds = seconds;
     }
     private social = new SocialEncounters();
     private nextPresenceEncounter: number;
+    private ambientActivities = false;
+    private meetingRandom: number;
+    private campfireLit = false;
     private surface;
     private campfire;
     private communityReservations: readonly FjordPlot[] = [];
@@ -119,7 +131,9 @@ export class LivingWorldController {
         this.surface = createBlueprintSurface(world);
         this.campfire = campfire;
         this.nextPresenceEncounter = 2 + ((Math.imul(world.config.seed, 0x9e3779b1) >>> 0) % 2000) / 1000;
+        this.meetingRandom = (world.config.seed ^ 0x5c31d4a9) >>> 0 || 1;
     }
+    enableAmbientActivities() { this.ambientActivities = true; }
     /** Choose one coherent arrangement using the existing known-ground and body-clearance authorities.
      * This bounded check does not route or move anybody; failed routes still use ordinary fallback. */
     chooseGatheringLayout(layouts: readonly Readonly<Record<string, { target: Point2 }>>[]) {
@@ -178,6 +192,7 @@ export class LivingWorldController {
             // A replaced return is cancelled, not nested into an unbounded stack of old intentions.
             if (!this.gatheringReturns.delete(key)) person.suspended = this.suspendIntent(actor);
             this.social.remove(key);
+            this.clearFamilyVisit(actor);
             this.cancelVisit(actor);
             const options = candidates.filter(point => this.safe(actor, point) &&
                 [...participants.values()].every(other => !other.target ||
@@ -308,6 +323,7 @@ export class LivingWorldController {
         }
         this.parcels = entities.filter(e => e.plot);
         this.campfire = campfire;
+        this.campfireLit = entities.some(e => e.kind === 'campfire' && e.status.campfireLit);
         this.communityReservations = communityReservations;
         this.ground = ground;
         const active = entities.filter(e => e.transform && e.status.living !== false && !e.status.combatDeath && !e.status.aboardShip && !e.status.mining && (e.kind === 'persona' || e.kind === 'cattle'));
@@ -332,6 +348,7 @@ export class LivingWorldController {
         const wanted = new Set(active.map(e => e.selectionKey));
         for (const key of this.agents.keys())
             if (!wanted.has(key)) {
+                this.clearFamilyVisit(this.agents.get(key)!);
                 this.social.remove(key);
                 this.agents.delete(key);
                 this.yardSurfaces.delete(key);
@@ -350,6 +367,7 @@ export class LivingWorldController {
             if (agent && agent.entity.status.expedition !== entity.status.expedition) {
                 this.social.remove(agent.key);
                 this.cancelVisit(agent);
+                this.clearFamilyVisit(agent);
                 agent.expeditionGoal = undefined;
             }
             if (agent && agent.signature !== signature && entity.kind === 'persona') {
@@ -360,6 +378,7 @@ export class LivingWorldController {
                 agent.signature = signature;
             }
             if (!agent || agent.signature !== signature) {
+                if (agent) this.clearFamilyVisit(agent);
                 this.social.remove(entity.selectionKey);
                 this.yardSurfaces.delete(entity.selectionKey);
                 let seed = this.world.config.seed >>> 0;
@@ -384,8 +403,15 @@ export class LivingWorldController {
                 this.social.remove(agent.key);
                 this.cancelVisit(agent);
             }
+            const previousStatus = agent.entity.status;
             agent.entity = entity;
-            if (agent.kind === 'persona' && !this.availableForSocial(agent))
+            const encounter = this.social.inspect(agent.key);
+            if (encounter.partnerKey && (isChild(previousStatus.age) !== isChild(entity.status.age) ||
+                previousStatus.householdId !== entity.status.householdId ||
+                previousStatus.partnerId !== entity.status.partnerId ||
+                encounter.kind === 'hearthPause' && !this.campfireLit))
+                this.social.cancel(agent.key, 'meeting-context-changed');
+            if (agent.kind === 'persona' && !this.availableForSocial(agent, this.ambientActivities))
                 this.social.cancel(agent.key, 'resident-unavailable');
             if (presence && this.followsPresence(agent)) {
                 if (!agent.presenceFrame) {
@@ -404,7 +430,8 @@ export class LivingWorldController {
                 } else if (previous.updatedAt !== presence.updatedAt) {
                     const confirmed = presence.route?.length ? presence.route.map(point => ({ ...point }))
                         : [{ ...presence.previousPosition }, { ...presence.position }];
-                    let route = this.presenceRouteFrom(agent, confirmed);
+                    const start = agent.familyVisit?.from ?? agent;
+                    let route = this.presenceRouteFrom(start, confirmed);
                     if (!route) {
                         // Retain a previous route's unreached bends when Core has begun its next leg.
                         const remaining = this.remainingPresenceRoute(agent);
@@ -414,9 +441,19 @@ export class LivingWorldController {
                     }
                     // A skipped annual jump has no witnessed connecting route to replay.
                     if (!route) {
-                        route = [{ ...presence.position }];
-                        agent.x = presence.position.x;
-                        agent.z = presence.position.z;
+                        if (agent.familyVisit) {
+                            // A detour never inherits the normal skipped-tick snap. Rejoin
+                            // reached geometry only through the supported ground underfoot.
+                            route = distanceBetween(start, presence.position) <= familyReach &&
+                                this.segment(agent, start, presence.position) &&
+                                this.bodyClearance(agent, presence.position, start) ?
+                                [{ ...start }, { ...presence.position }] : [{ ...start }];
+                            this.social.cancel(agent.key, 'resident-route-resumed');
+                        } else {
+                            route = [{ ...presence.position }];
+                            agent.x = presence.position.x;
+                            agent.z = presence.position.z;
+                        }
                     }
                     agent.presenceFrame = { updatedAt: presence.updatedAt, route,
                         distance: presenceRouteLength(route), elapsed: 0, duration: this.presenceTickSeconds };
@@ -485,7 +522,7 @@ export class LivingWorldController {
     private followsPresence(actor: Agent) {
         return !!actor.entity.status.presence && !this.ownsGathering(actor.key);
     }
-    private presenceRouteFrom(actor: Agent, route: readonly Point2[]): Point2[] | undefined {
+    private presenceRouteFrom(actor: Point2, route: readonly Point2[]): Point2[] | undefined {
         if (Math.hypot(actor.x - route[0].x, actor.z - route[0].z) < 1e-6)
             return route.map(point => ({ ...point }));
         for (let index = 1; index < route.length; index++) {
@@ -501,7 +538,8 @@ export class LivingWorldController {
     private remainingPresenceRoute(actor: Agent): Point2[] {
         const frame = actor.presenceFrame!;
         const travelled = frame.distance * Math.min(1, frame.elapsed / frame.duration);
-        const route = [{ x: actor.x, z: actor.z }];
+        const start = actor.familyVisit?.from ?? actor;
+        const route = [{ x: start.x, z: start.z }];
         let distance = 0;
         for (let index = 1; index < frame.route.length; index++) {
             const first = frame.route[index - 1], next = frame.route[index];
@@ -514,9 +552,16 @@ export class LivingWorldController {
         const frame = actor.presenceFrame, presence = actor.entity.status.presence;
         if (!frame || !presence) return;
         const before = { x: actor.x, z: actor.z };
-        frame.elapsed += seconds;
-        const ratio = Math.min(1, frame.elapsed / frame.duration);
+        const elapsed = frame.elapsed + seconds;
+        const ratio = Math.min(1, elapsed / frame.duration);
         const position = presenceRoutePosition(frame.route, frame.distance * ratio);
+        for (const walker of this.familyWalkers) {
+            if (walker === actor || this.clearsSegment(walker, actor, position, this.radius(actor) + this.radius(walker))) continue;
+            actor.speed = 0;
+            actor.state = 'Idle';
+            return;
+        }
+        frame.elapsed = elapsed;
         actor.x = position.x;
         actor.z = position.z;
         actor.y = this.surface.surfaceHeightAt(position.x, position.z);
@@ -1150,10 +1195,10 @@ export class LivingWorldController {
             else a.path.shift();
         }
     }
-    private availableForSocial(a: Agent) {
+    private availableForSocial(a: Agent, withChildren = false) {
         const status = a.entity.status;
         const presence = status.presence;
-        return a.kind === 'persona' && a.socialEnabled && (status.age ?? 16) >= 16 &&
+        return a.kind === 'persona' && a.socialEnabled && (status.age ?? 16) >= (withChildren ? 5 : 16) &&
             !status.indoorReason && !status.expedition && !status.encounter && !status.atPhysicalWork &&
             !this.ownsGathering(a.key) && a.visit?.phase !== 'activity' &&
             (!presence || presence.mode === 'local' && !presence.suspended && !presence.duty && !presence.incidentId);
@@ -1169,7 +1214,78 @@ export class LivingWorldController {
         return { key: a.key, x: a.x, z: a.z, radius: this.radius(a),
             velocity: !presence && distance > .15 ? { x: (next.x - a.x) / distance * pace,
                 z: (next.z - a.z) / distance * pace } : { x: 0, z: 0 },
-            enabled: (!presence || stationary) && this.availableForSocial(a), busy: false, stationary };
+            enabled: !a.familyVisit && (!presence || stationary) && this.availableForSocial(a, this.ambientActivities && stationary),
+            busy: false, stationary };
+    }
+    private noteSeparatedPartners(actors: readonly Agent[]) {
+        for (const actor of actors) {
+            const id = actor.entity.status.partnerId;
+            if (!id) continue;
+            const partner = this.agents.get('persona:' + id);
+            if (partner && partner.entity.status.partnerId === actor.entity.id &&
+                distanceBetween(actor, partner) > 3) actor.separatedFromPartner = id;
+        }
+    }
+    private familyMeeting(a: Agent, b: Agent, distance: number): Meeting | null {
+        const first = a.entity.status, second = b.entity.status;
+        const firstChild = isChild(first.age), secondChild = isChild(second.age);
+        if (!firstChild && !secondChild) return null;
+        if (firstChild && secondChild) {
+            const familiar = first.householdId && first.householdId === second.householdId ||
+                first.parentIds?.some(id => second.parentIds?.includes(id)) ||
+                first.homeCenter && second.homeCenter && distanceBetween(first.homeCenter, second.homeCenter) <= playHomeRadius;
+            if (!familiar) return null;
+        } else {
+            const child = firstChild ? first : second;
+            const adult = firstChild ? b : a;
+            if (!child.parentIds?.includes(adult.entity.id)) return null;
+        }
+        const nearHome = (actor: Agent, point: Point2) => {
+            const home = actor.entity.status.homeCenter;
+            return !!home && distanceBetween(home, point) <= playHomeRadius;
+        };
+        if (firstChild && !nearHome(a, a) || secondChild && !nearHome(b, b)) return null;
+        const walker = firstChild && !secondChild ? b : a, other = walker === a ? b : a;
+        const spacing = Math.max(1.25, this.radius(walker) + this.radius(other) + .18);
+        const leg = Math.min(1, distance - spacing);
+        const kind = firstChild && secondChild ? 'childPlay' : 'parentCheck';
+        const family = { kind, releaseDistance: familyReach, priority: 2 } as const;
+        if (leg < .25) return { ...family, seconds: 2.5 };
+        if (this.familyWalkers.size >= 2) return null;
+        if (distance - leg > residentMovementConfig.settledConversationDistance) return null;
+        const point = { x: walker.x + (other.x - walker.x) * leg / distance,
+            z: walker.z + (other.z - walker.z) * leg / distance };
+        if (isChild(walker.entity.status.age) && !nearHome(walker, point) ||
+            !this.segment(walker, walker, point) || !this.bodyClearance(walker, point)) return null;
+        return { ...family, seconds: 4, onReserved: () => {
+            walker.familyVisit = { from: { x: walker.x, z: walker.z }, target: point, phase: 'approach', seconds: 2.2 };
+            this.familyWalkers.add(walker);
+        } };
+    }
+    private chooseSettledMeeting(a: Agent, b: Agent, distance: number): Meeting | null {
+        if (isChild(a.entity.status.age) || isChild(b.entity.status.age))
+            return this.familyMeeting(a, b, distance);
+        if (distance > residentMovementConfig.settledConversationDistance) return null;
+        const first = a.entity.status, second = b.entity.status;
+        if (first.partnerId === b.entity.id && second.partnerId === a.entity.id &&
+            (a.separatedFromPartner === b.entity.id || b.separatedFromPartner === a.entity.id))
+            return { kind: 'partnerGreeting', seconds: 3, priority: 1, onReserved: () => {
+                a.separatedFromPartner = undefined;
+                b.separatedFromPartner = undefined;
+            } };
+        const hearth = this.campfire.transform;
+        if (this.campfireLit && !this.gathering && distanceBetween(a, hearth) <= this.campfire.clearingRadius &&
+            distanceBetween(b, hearth) <= this.campfire.clearingRadius &&
+            !this.social.activePairs().some(pair => this.social.inspect(pair.a).kind === 'hearthPause'))
+            return { kind: 'hearthPause', seconds: 4, priority: 1 };
+        if (first.householdId && first.householdId === second.householdId ||
+            first.homeCenter && second.homeCenter && distanceBetween(first.homeCenter, second.homeCenter) <= 16)
+            return { kind: 'neighborChat', seconds: residentMovementConfig.conversationSeconds };
+        this.meetingRandom ^= this.meetingRandom << 13;
+        this.meetingRandom ^= this.meetingRandom >>> 17;
+        this.meetingRandom ^= this.meetingRandom << 5;
+        return (this.meetingRandom >>> 0) % 5 === 0 ? { kind: 'acknowledgment', seconds: 1.3 } :
+            { kind: 'resident', seconds: residentMovementConfig.conversationSeconds };
     }
     private bodyClearance(a: Agent, point: Point2, from: Point2 = a) {
         const dx = point.x - from.x, dz = point.z - from.z;
@@ -1252,11 +1368,70 @@ export class LivingWorldController {
         const encounter = this.social.inspect(a.key);
         if (encounter.partnerKey === null) return false;
         const partner = this.agents.get(encounter.partnerKey)!;
-        a.rotation = turnToward(a.rotation, Math.atan2(partner.x - a.x, partner.z - a.z),
+        const face = encounter.kind === 'hearthPause' ? this.campfire.transform : partner;
+        a.rotation = turnToward(a.rotation, Math.atan2(face.x - a.x, face.z - a.z),
             dt, residentMovementConfig.turnSpeed);
         a.speed = 0;
-        a.state = encounter.kind === 'cattleHuman' && a.kind === 'cattle' ? 'HumanInteraction' :
-            encounter.state === 'talking' ? 'Talk' : 'Listen';
+        switch (encounter.kind) {
+            case 'resident':
+            case 'neighborChat':
+                a.state = encounter.state === 'talking' ? 'Talk' : 'Listen';
+                break;
+            case 'cattleHuman':
+                a.state = a.kind === 'cattle' ? 'HumanInteraction' : 'Listen';
+                break;
+            default:
+                a.state = 'Idle';
+        }
+        return true;
+    }
+    private clearFamilyVisit(a: Agent) {
+        a.familyVisit = undefined;
+        this.familyWalkers.delete(a);
+    }
+    private advanceFamilyVisit(a: Agent, dt: number) {
+        const visit = a.familyVisit;
+        if (!visit) return false;
+        const encounter = this.social.inspect(a.key);
+        if (encounter.partnerKey === null) visit.phase = 'return';
+        if (visit.phase === 'meet') return false;
+        const goal = visit.phase === 'return' ? visit.rejoin ?? visit.from : visit.target;
+        const distance = distanceBetween(a, goal);
+        if (distance < 1e-7) {
+            if (visit.phase === 'return') {
+                if (visit.rejoin && a.presenceFrame) {
+                    const route = this.presenceRouteFrom(goal, a.presenceFrame.route) ?? [goal];
+                    Object.assign(a.presenceFrame, { route, distance: presenceRouteLength(route), elapsed: 0 });
+                }
+                this.clearFamilyVisit(a);
+            } else visit.phase = 'meet';
+            return false;
+        }
+        a.speed = 0;
+        a.state = 'Idle';
+        const heading = Math.atan2(goal.x - a.x, goal.z - a.z);
+        const stride = Math.min(.9 * dt, distance);
+        const point = { x: a.x + (goal.x - a.x) * stride / distance, z: a.z + (goal.z - a.z) * stride / distance };
+        const clear = this.segment(a, a, point) && this.bodyClearance(a, point);
+        if (visit.phase === 'approach' && (!clear || (visit.seconds -= dt) <= 0)) {
+            this.social.cancel(a.key, clear ? 'approach-expired' : 'approach-obstructed');
+            visit.phase = 'return';
+            return true;
+        }
+        if (!clear && visit.phase === 'return' && a.presenceFrame) {
+            // A new occupant may block the old stand. Prefer a nearby, already reached
+            // route point to waiting in the same lane or cutting across unknown ground.
+            visit.rejoin = a.presenceFrame.route.slice(-4).find(point => distanceBetween(a, point) <= familyReach &&
+                this.segment(a, a, point) && this.bodyClearance(a, point));
+        }
+        a.rotation = turnToward(a.rotation, heading, dt, residentMovementConfig.turnSpeed);
+        if (clear && Math.cos(heading - a.rotation) >= residentMovementConfig.walkAlignment) {
+            a.x = point.x;
+            a.z = point.z;
+            a.y = this.height(a);
+            a.speed = stride / dt;
+            a.state = 'Walk';
+        }
         return true;
     }
     private step(dt: number) {
@@ -1267,10 +1442,15 @@ export class LivingWorldController {
         // The pose may occupy an idle interval. It never holds back confirmed route steps.
         const checkPresence = this.metrics.activeSeconds >= this.nextPresenceEncounter;
         if (checkPresence) this.nextPresenceEncounter = this.metrics.activeSeconds + .6;
+        if (checkPresence && this.ambientActivities) this.noteSeparatedPartners(actors);
         this.social.advance(dt, actors.map(a => this.encounterActor(a, checkPresence)), (first, second) => {
             const a = this.agents.get(first.key)!, b = this.agents.get(second.key)!;
             return this.segment(a, a, b) && this.segment(b, b, a);
-        });
+        }, this.ambientActivities && checkPresence ? {
+            reach: familyReach,
+            choose: (first, second, distance) =>
+                this.chooseSettledMeeting(this.agents.get(first.key)!, this.agents.get(second.key)!, distance),
+        } : undefined);
         this.cattleEncounters();
         this.clearReleasedPoses();
         const reservations = this.social.activePairs().map(pair => pair.a + ':' + pair.b).sort().join('|');
@@ -1280,6 +1460,7 @@ export class LivingWorldController {
         }
         for (const a of this.agents.values()) {
             if (a.entity.status.expedition) continue;
+            if (this.advanceFamilyVisit(a, dt)) continue;
             if (this.followsPresence(a)) {
                 if (!this.presentSocialPose(a, dt)) this.advancePresence(a, dt);
                 continue;
@@ -1527,6 +1708,7 @@ export class LivingWorldController {
                 .reduce((total, actor) => total + actor.path.length + actor.detour.length, 0),
             returningGatheringActors: this.gatheringReturns.size, agents: actors.length,
             reservations: this.social.activePairs().length,
+            familyWalkers: this.familyWalkers.size,
             occupationVisits: actors.filter(a => a.visit).length,
             outOfZone: actors.filter(a => !this.safe(a, a)).length, bodyOverlaps };
     }
@@ -1538,7 +1720,7 @@ export class LivingWorldController {
                 visit: a.visit ? structuredClone(a.visit) : null,
                 destination: a.path.length ? { ...a.path[a.path.length - 1] } : null,
                 activity: encounter.kind, partnerKey: encounter.partnerKey, cooldown: encounter.cooldown,
-                interactionPhase: encounter.state, remainingTime: encounter.remaining,
+                interactionPhase: a.familyVisit?.phase ?? encounter.state, remainingTime: encounter.remaining,
                 cancellationReason: encounter.cancellationReason, walkable: this.safe(a, a) };
         });
     }

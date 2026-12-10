@@ -15,17 +15,20 @@ export interface EncounterActor {
     stationary?: boolean;
 }
 export type EncounterState = 'none' | 'talking' | 'listening' | 'resume';
-type InteractionKind = 'resident' | 'cattleHuman';
+export type InteractionKind = 'resident' | 'cattleHuman' | 'parentCheck' | 'childPlay' |
+    'partnerGreeting' | 'neighborChat' | 'hearthPause' | 'acknowledgment';
+export type Meeting = { kind: InteractionKind; seconds: number; releaseDistance?: number; priority?: number;
+    onReserved?: () => void };
 type Status = { kind: InteractionKind | null; state: EncounterState; partnerKey: string | null;
     cooldownUntil: number; endsAt?: number; cancellationReason?: string };
-type Pair = { a: string; b: string; endsAt: number };
+type Pair = { a: string; b: string; endsAt: number; releaseDistance: number };
 
 /** Shared Fjordside predictive pairing. It reserves actors; each view still owns navigation. */
 export class SocialEncounters {
     private time = 0;
     private states = new Map<string, Status>();
     private pairs: Pair[] = [];
-    private released = new Map<string, { a: string; b: string; until: number }>();
+    private released = new Map<string, Pair & { until: number }>();
     constructor(private config = { ...residentMovementConfig }) {}
     private key(a: string, b: string) { return JSON.stringify([a, b].sort()); }
     private status(key: string) {
@@ -62,14 +65,15 @@ export class SocialEncounters {
         const state = this.status(key);
         return state.state === 'none' && this.time >= state.cooldownUntil;
     }
-    reserve(a: string, b: string, seconds: number, kind: InteractionKind) {
+    reserve(a: string, b: string, seconds: number, kind: InteractionKind,
+        releaseDistance = this.config.separationDistance) {
         if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('Invalid interaction duration');
         if (a === b || !this.states.has(a) || !this.states.has(b) ||
             !this.available(a) || !this.available(b) || this.blocked(a, b)) return false;
         const endsAt = this.time + seconds;
         Object.assign(this.status(a), { kind, state: 'talking', partnerKey: b, endsAt, cancellationReason: undefined });
         Object.assign(this.status(b), { kind, state: 'listening', partnerKey: a, endsAt, cancellationReason: undefined });
-        this.pairs.push({ a, b, endsAt });
+        this.pairs.push({ a, b, endsAt, releaseDistance });
         return true;
     }
     private finish(pair: Pair, cancellationReason?: string) {
@@ -83,7 +87,7 @@ export class SocialEncounters {
             state.cooldownUntil = this.time + this.config.cooldownSeconds;
         }
         this.released.set(this.key(pair.a, pair.b), {
-            a: pair.a, b: pair.b, until: this.time + this.config.cooldownSeconds,
+            ...pair, until: this.time + this.config.cooldownSeconds,
         });
     }
     cancel(key: string, reason: string) {
@@ -97,7 +101,8 @@ export class SocialEncounters {
         this.states.delete(key);
     }
     advance(seconds: number, actors: readonly EncounterActor[],
-        canMeet: (a: EncounterActor, b: EncounterActor) => boolean = () => true) {
+        canMeet: (a: EncounterActor, b: EncounterActor) => boolean = () => true,
+        settledMeeting?: { reach: number; choose: (a: EncounterActor, b: EncounterActor, distance: number) => Meeting | null }) {
         if (!Number.isFinite(seconds) || seconds < 0) throw new Error('Invalid encounter timestep');
         if (seconds === 0) return;
         const active = new Map(actors.map(actor => [actor.key, actor]));
@@ -106,7 +111,7 @@ export class SocialEncounters {
         for (const [key, pair] of this.released) {
             const a = active.get(pair.a), b = active.get(pair.b);
             if (!a || !b || this.time >= pair.until &&
-                Math.hypot(a.x - b.x, a.z - b.z) > this.config.separationDistance)
+                Math.hypot(a.x - b.x, a.z - b.z) > pair.releaseDistance)
                 this.released.delete(key);
         }
         for (const actor of actors) {
@@ -119,7 +124,9 @@ export class SocialEncounters {
         for (let i = 0; i < actors.length; i++) {
             const a = actors[i];
             if (!this.eligible(a)) continue;
-            const reach = a.stationary ? this.config.settledConversationDistance : this.config.conversationDistance;
+            const reach = a.stationary ? settledMeeting?.reach ?? this.config.settledConversationDistance :
+                this.config.conversationDistance;
+            let selected: { partner: EncounterActor; meeting: Meeting } | undefined;
             for (let j = i + 1; j < actors.length; j++) {
                 const b = actors[j];
                 if (Boolean(a.stationary) !== Boolean(b.stationary)) continue;
@@ -128,9 +135,19 @@ export class SocialEncounters {
                 const distance = Math.hypot(dx, dz);
                 if (distance > reach || distance < a.radius + b.radius) continue;
                 if (!this.eligible(b) || this.blocked(a.key, b.key)) continue;
-                if ((!a.stationary && !this.approaching(a, b)) || !canMeet(a, b)) continue;
-                if (this.reserve(a.key, b.key, this.config.conversationSeconds, 'resident')) break;
+                if (!a.stationary && !this.approaching(a, b)) continue;
+                const custom = a.stationary && settledMeeting;
+                const meeting: Meeting | null = custom ? custom.choose(a, b, distance) :
+                    { kind: 'resident', seconds: this.config.conversationSeconds };
+                if (!meeting || selected && (meeting.priority ?? 0) <= (selected.meeting.priority ?? 0) ||
+                    !canMeet(a, b)) continue;
+                selected = { partner: b, meeting };
+                if (!custom || (meeting.priority ?? 0) === 2) break;
             }
+            if (!selected) continue;
+            const { partner, meeting } = selected;
+            if (this.reserve(a.key, partner.key, meeting.seconds, meeting.kind, meeting.releaseDistance))
+                meeting.onReserved?.();
         }
     }
 }
