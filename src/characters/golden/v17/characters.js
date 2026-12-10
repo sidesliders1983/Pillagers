@@ -463,7 +463,8 @@ export function createCharacter(input,options={}){
   add('body',bodyBuilder);add('signature',buildClothing(a,profile,true));add('simple',buildClothing(a,profile,false));
   if (!study) {add('hair',buildHair(a,profile,false));add('signatureHair',buildHair(a,profile,true));}
   if (profile.style.equipment!=='none') add('equipment',buildEquipment(a,profile));
-  const mounted=study?mountStudyHead(study,root,rig,bodyBuilder.collar.map(p=>posturePosition(a,p.clone())),I,meshes.body.geometry.boundingBox.min.y):null;
+  const mounted=study?mountStudyHead(study,root,rig,bodyBuilder.collar.map(p=>posturePosition(a,p.clone())),
+    I,meshes.body.geometry.boundingBox.min.y,a.adultHeightInHeads):null;
   const hats=mounted?headwearMount(study,profile.age):null;
   if (mounted) meshes.neck=mounted.join;
   const bodyGeometries={body:meshes.body.geometry};

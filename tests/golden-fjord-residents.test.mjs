@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { Box3, Vector3 } from 'three';
 import { load } from './load-source.mjs';
 
 const { defaultDNA } = load('../src/characters/CharacterDNA.ts');
@@ -14,6 +16,59 @@ function resident(age, sex, status = {}) {
         status: { living: true, ...status } };
 }
 const headPositions = actor => actor.figure.studyHead.study.meshes.head.geometry.attributes.position.array.slice();
+
+function standingMeasurements(actor) {
+    const f = actor.figure, skull = f.studyHead.study.meshes.head;
+    f.update(0, 'fit');
+    actor.root.updateMatrixWorld(true);
+    const crown = new Box3().setFromObject(skull, true).max.y;
+    const sole = new Box3().setFromObject(f.meshes.body, true).min.y;
+    const chin = skull.localToWorld(new Vector3().fromArray(skull.geometry.userData.landmarks.chinBase[0])).y;
+    const neck = f.studyHead.join, rim = neck.geometry.userData.sourceIndices.indexOf(0);
+    const collar = neck.localToWorld(neck.getVertexPosition(rim, new Vector3())).y;
+    return { stature: crown - sole, heads: (crown - sole) / (crown - chin), neckToBody: (chin - collar) / (collar - sole) };
+}
+
+test('the saved adult woodworker fits adult proportions in the world and portrait, including headgear', async () => {
+    const { reconstructState } = load('../src/simulation/SimulationCore.ts');
+    const { projectResidentAppearance } = load('../src/characters/ResidentAppearance.ts');
+    const save = JSON.parse(readFileSync(new URL('../docs/qa/three-r187-323/fixtures/marsh.json', import.meta.url)));
+    const state = reconstructState(JSON.stringify(save.fjord.campaign));
+    const person = state.personas['founder-2'];
+    assert.equal(person.name, 'Lempi');
+    const { dna, face } = projectResidentAppearance(state, person.id);
+    const presentation = fjordWardrobePresentation({ kind: 'persona', dna, status: { living: true, occupation: person.occupation } });
+    const live = await factory.createWorld(dna, undefined, face, undefined, presentation);
+    const portrait = await factory.create(dna, undefined, presentation, face);
+    try {
+        const m = standingMeasurements(live);
+        assert.ok(m.heads > 7.3 && m.heads < 7.5, 'Actual crown-to-chin geometry on Lempi');
+        assert.ok(Math.abs(m.neckToBody - .04481) < .0001, 'Keep the fitted chin-to-collar length relative to the body');
+        assert.ok(Math.abs(m.stature - live.root.userData.universalHumanProfile.height) < 1e-6);
+        assert.deepEqual(standingMeasurements(portrait), m);
+        const skull = live.rigView.scalp, original = headPositions(live);
+        live.figure.setHeadwear('iron-helmet');
+        assert.equal(live.figure.headwearMesh.parent, skull.parent);
+        assert.deepEqual(standingMeasurements(live), m);
+        assert.deepEqual(headPositions(live), original);
+    } finally { live.dispose(); portrait.dispose(); }
+});
+
+test('reviewed child proportions grow smoothly into adult proportions across the game age boundary', async () => {
+    const reviewed = new Map([[4, 4.58], [8, 4.91], [12, 5.32]]);
+    let previous = 0;
+    for (const age of [4, 8, 12, 13, 14, 15, 16, 17, 18]) {
+        const { dna } = resident(age, 'female');
+        const actor = await factory.createWorld(dna);
+        try {
+            const { heads } = standingMeasurements(actor);
+            if (reviewed.has(age)) assert.ok(Math.abs(heads - reviewed.get(age)) < .05);
+            assert.ok(heads > previous && (age <= 12 || heads - previous < .65), `age ${age}: ${heads} head lengths`);
+            if (age === 18) assert.ok(heads > 7.25 && heads < 7.75);
+            previous = heads;
+        } finally { actor.dispose(); }
+    }
+});
 
 test('world and archived residents reconstruct the same saved face and body at each life stage', async () => {
     for (const [age, sex] of [[0, 'male'], [4, 'male'], [8, 'female'], [12, 'male'],
@@ -30,6 +85,10 @@ test('world and archived residents reconstruct the same saved face and body at e
             assert.deepEqual(headPositions(live), headPositions(archived));
             assert.equal(live.figure.height, live.root.userData.universalHumanProfile.height);
             assert.equal(live.figure.profile.age, age);
+            if (age >= 18) {
+                const { heads } = standingMeasurements(live);
+                assert.ok(heads >= 7.25 - 1e-6 && heads <= 7.75 + 1e-6);
+            }
             if (age < 16) assert.equal(live.figure.wardrobe.id, 'child');
             if (age === 4) assert.notEqual(live.figure.studyHead.study.recipe.hairStyle, 'none');
             assert.equal(live.clips.length, 20);

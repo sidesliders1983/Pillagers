@@ -7,7 +7,7 @@ import { makeStudyGeometry } from './headStudyModel.js';
  * neck is fitted, from the exact torso rim and weights up to the moving skull.
  * All coordinates supplied here are in the character's neutral bind space.
  */
-export function mountStudyHead(study, root, rig, collar, bones, soleY) {
+export function mountStudyHead(study, root, rig, collar, bones, soleY, adultHeightInHeads) {
   const {head, neck} = study.meshes;
   const {vertices, triangles} = neck.geometry.userData.topology;
   const sides = collar.length;
@@ -18,13 +18,22 @@ export function mountStudyHead(study, root, rig, collar, bones, soleY) {
   const crownY = head.geometry.boundingBox.max.y;
   const chinY = head.geometry.userData.landmarks.chinBase[0][1];
   const share = crownToCollarShare(study.recipe.ageYears);
-  // Solve the figure's height from the built body's sole and open neckline.
-  // Split the space above it at the actual chin of this portrait.
-  const standingHeight = (anchor.y - soleY) / (1 - share);
-  const scale = standingHeight * share / (crownY - base.y);
+  const bodyLength = anchor.y - soleY;
+  const referenceScale = bodyLength * share / ((1 - share) * (crownY - base.y));
+  const neckLength = (chinY - base.y) * referenceScale;
+  const skullLength = crownY - chinY;
+  let headLength = skullLength * referenceScale;
+  if (adultHeightInHeads !== undefined) {
+    // Sole to chin is the body's fixed reference. Keep the exposed neck as
+    // fitted and ease from the reviewed age-12 head into adult proportions.
+    const maturity = THREE.MathUtils.smoothstep(study.recipe.ageYears ?? 18, 12, 18);
+    const adultHeadLength = (bodyLength + neckLength) / (adultHeightInHeads - 1);
+    headLength = THREE.MathUtils.lerp(headLength, adultHeadLength, maturity);
+  }
+  const standingHeight = bodyLength + neckLength + headLength;
+  const scale = headLength / skullLength;
   const offset = anchor.clone().addScaledVector(base,-scale);
-  const headLength = (crownY - chinY) * scale;
-  const neckLength = chinY * scale + offset.y - anchor.y;
+  offset.y = anchor.y + neckLength - chinY * scale;
 
   neck.removeFromParent();
   study.root.scale.setScalar(scale);

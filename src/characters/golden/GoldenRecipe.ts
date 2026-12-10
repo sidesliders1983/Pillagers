@@ -100,6 +100,9 @@ export function buildGoldenFigure(dna: CharacterDNA, profile: HumanProfile = uni
     fit.shoulderHalf *= 1 + .055 * (w.Masculine - w.Feminine); fit.hipHalf *= 1 - .038 * (w.Masculine - w.Feminine);
     fit.hip *= 1 + .065 * w.LegRatio; fit.knee *= 1 + .065 * w.LegRatio;
     body.anatomy.bodyFitMeasurements = fit;
+    // Measure mature stature in bare crown-to-chin lengths. Taller frames
+    // carry slightly more head lengths than shorter frames.
+    body.anatomy.adultHeightInHeads = 7.5 + .25 * (w.Tall - w.Short);
     body.anatomy.stoop = .025 + .14 * w.Age; body.anatomy.forwardLean = .008 + .026 * w.Age;
     body.age = dna.age; body.sex = dna.sex; body.id = `resident-${dna.seed}`; body.name = 'Resident';
     body.identity = { name: body.name }; body.style.equipment = 'none';

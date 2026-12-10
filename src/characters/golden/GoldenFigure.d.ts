@@ -21,7 +21,11 @@ export type GoldenHead = {
 };
 export type GoldenProfile = {
     id: string; seed: number; name: string; age: number; sex?: 'male' | 'female';
-    rigScale: number; studyHead: GoldenHead; anatomy: { height: number; forwardLean: number; stoop: number; bodyFitMeasurements?: Record<string, number> };
+    rigScale: number; studyHead: GoldenHead;
+    anatomy: {
+        height: number; forwardLean: number; stoop: number;
+        bodyFitMeasurements?: Record<string, number>; adultHeightInHeads?: number;
+    };
     colors: Record<string, string>; style: { equipment: string }; identity: { name: string };
 };
 export interface GoldenFigure {
