@@ -14,32 +14,32 @@ const { LivingWorldController } = load('../src/fjord-play/LivingWorldController.
 const { CulturalPresentation } = load('../src/fjord-play/CulturalPresentation.ts');
 const { inspectClanDiscovery, discoveryAt } = load('../src/simulation/ClanDiscovery.ts');
 
-// Native LOD2 body/DNA gait measurements from the saved review campaign. These are
+// Golden Bodyfit v17 body/DNA gait measurements from the saved review campaign. These are
 // navigation inputs, not claims about browser rendering, wardrobe or audio performance.
 const measuredPaces = {
-    'founder-1': 1.1640246855003646,
-    'founder-2': 1.1141373548382838,
-    'founder-3': 1.0548604256790284,
-    'founder-4': 1.0810765735201875,
-    'founder-5': 1.102501186163148,
-    'founder-6': 1.0901159891932686,
-    'founder-7': 1.0681201323951404,
-    'founder-8': 1.1179331932520313,
-    'founder-9': 1.0205495390116353,
-    'founder-10': 1.1954741815503158,
+    'founder-1': 1.266896220681,
+    'founder-2': 1.273150977565,
+    'founder-3': 1.186562648711,
+    'founder-4': 1.187325498158,
+    'founder-5': 1.257370506119,
+    'founder-6': 1.232545469384,
+    'founder-7': 1.166867520105,
+    'founder-8': 1.290776440464,
+    'founder-9': 1.175485676390,
+    'founder-10': 1.283232109072,
 };
-// Same native LOD2 bodies and DNA, measured with the shipped Running clip.
+// Same v17 bodies and DNA, measured with the shipped Running clip.
 const measuredRunPaces = {
-    'founder-1': 3.7063123346721705,
-    'founder-2': 3.6396370968926233,
-    'founder-3': 3.4464256521950194,
-    'founder-4': 3.439773110122793,
-    'founder-5': 3.4797213642357234,
-    'founder-6': 3.5051535998518575,
-    'founder-7': 3.454639638329583,
-    'founder-8': 3.4607060783161105,
-    'founder-9': 3.2978307231907675,
-    'founder-10': 3.913507621940015,
+    'founder-1': 4.100708520502,
+    'founder-2': 4.151697360701,
+    'founder-3': 3.855883554966,
+    'founder-4': 3.843039768122,
+    'founder-5': 4.086396494233,
+    'founder-6': 4.017830066842,
+    'founder-7': 3.787138694889,
+    'founder-8': 4.215547480190,
+    'founder-9': 3.846829314336,
+    'founder-10': 4.161786290419,
 };
 const checkpoint = readFileSync(new URL(
     '../docs/qa/cultural-occasions-277/review-fixture-v2/review-wedding-campaign.json', import.meta.url), 'utf8');
@@ -186,7 +186,7 @@ function nativeRuntimeClass(path, name) {
     return module.exports[name];
 }
 
-test('the real native resident model prepares Running pace and matches playback to physical speed', async () => {
+test('the in-game Golden Bodyfit resident prepares Running pace and matches playback to physical speed', async () => {
     const previous = { fetch: globalThis.fetch, self: globalThis.self,
         createImageBitmap: globalThis.createImageBitmap };
     globalThis.self = globalThis;
@@ -200,6 +200,7 @@ test('the real native resident model prepares Running pace and matches playback 
         const shared = SharedSettlement.restore(checkpoint, 'fjord');
         const entity = shared.fjord.readProjection().entities.find(item => item.id === 'founder-1');
         const model = await models.create(entity);
+        assert.equal(model.userData.bodySource, 'fjordside-golden-bodyfit-v17');
         const walk = models.pace(model);
         const run = models.pace(model, 'Run');
         assert.ok(run > 2 * walk && run < 4.5,
@@ -219,7 +220,7 @@ test('the real native resident model prepares Running pace and matches playback 
         models.animate(model, 'Walk', walk, .1);
         assert.equal(model.userData.motion.sourceClip, 'Walking');
         models.animate(model, 'Idle', 0, .1);
-        assert.equal(model.userData.motion.sourceClip, 'Idle_02');
+        assert.equal(model.userData.motion.sourceClip, 'Idle_11');
         const tool = model.getObjectByName('equipment/occupation-farmer');
         assert.ok(tool, 'The real occupation tool must be installed on the resident');
         models.setOccupationToolsVisible(model, false);
@@ -235,7 +236,7 @@ test('the real native resident model prepares Running pace and matches playback 
         await models.reconcile(model, other);
         assert.ok(model.position.distanceTo(position) < 1e-9);
         assert.ok(model.quaternion.angleTo(rotation) < 1e-7,
-            'Native gait preparation must restore the existing world pose');
+            'Golden gait preparation must restore the existing world pose');
         assert.ok(Math.abs(models.pace(model, 'Run') - measuredRunPaces['founder-6']) < .001);
     } finally {
         models.dispose();

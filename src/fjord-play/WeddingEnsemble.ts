@@ -1,15 +1,15 @@
 import { Bone, Box3, Group, Mesh, Quaternion, Vector3, type Object3D, type Texture } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetDigest } from '../characters/AssetDigest';
-import type { MeshyHuman } from '../characters/MeshyHuman';
+import type { ResidentRig } from '../characters/golden/GoldenRigView';
 import { weddingAssets } from './WeddingAssets';
 import type { WeddingInstrument, WeddingRole } from './WeddingCast';
 
-export type WeddingResident = { id: string; human: MeshyHuman };
+export type WeddingResident = { id: string; human: ResidentRig };
 type WeddingProp = WeddingInstrument | 'wedding-book' | 'wedding-crown';
 const propFor = (role: WeddingRole): WeddingProp | undefined => role.instrument ??
     (role.role === 'officiant' ? 'wedding-book' : role.crown ? 'wedding-crown' : undefined);
-type Performer = WeddingResident & { role: WeddingRole; prop?: Object3D;
+type Performer = WeddingResident & { role: WeddingRole; rigHead?: Bone; prop?: Object3D;
     headwear?: { node: Object3D; visible: boolean };
     pose?: { bone: Bone; before: Quaternion; applied: Quaternion }[] };
 type JoinedHands = { left: Vector3; right: Vector3; leftContact: Vector3; rightContact: Vector3 };
@@ -27,24 +27,49 @@ function disposeAsset(root: Object3D) {
     });
     for (const texture of textures) { texture.dispose(); (texture.image as ImageBitmap)?.close?.(); }
 }
-function swing(joint: Bone, child: Bone, target: Vector3) {
+type Side = 'Left' | 'Right';
+const sides: readonly Side[] = ['Left', 'Right'];
+const code = (side: Side) => side === 'Left' ? 'L' : 'R';
+function midline(human: ResidentRig, joint: 'Head' | 'Spine') {
+    return 'rigView' in human ? human.rigView.joints[joint] :
+        human.fit.nativeSkeleton.bones.find(bone => bone.name.endsWith(joint));
+}
+function arm(human: ResidentRig, side: Side) {
+    if ('rigView' in human) {
+        const joints = human.rigView.joints, suffix = '_' + code(side);
+        return { upper: joints['UpperArm' + suffix], lower: joints['Forearm' + suffix],
+            hand: joints['Hand' + suffix], clavicle: undefined, fingertip: undefined };
+    }
+    const find = (name: string) => human.fit.nativeSkeleton.bones.find(bone => bone.name.endsWith(side + name));
+    return { upper: find('Arm'), lower: find('ForeArm'), hand: find('Hand'),
+        clavicle: find('Shoulder'), fingertip: find('HandMiddle4') };
+}
+function swing(joint: Bone, child: Bone | Vector3, target: Vector3) {
     const origin = joint.getWorldPosition(new Vector3());
-    const current = child.getWorldPosition(new Vector3()).sub(origin).normalize();
-    const desired = target.clone().sub(origin).normalize();
-    const world = new Quaternion().setFromUnitVectors(current, desired).multiply(joint.getWorldQuaternion(new Quaternion()));
+    const current = ('isVector3' in child ? child.clone() : child.getWorldPosition(new Vector3())).sub(origin);
+    const desired = target.clone().sub(origin);
+    if (current.lengthSq() < 1e-12 || desired.lengthSq() < 1e-12) return;
+    const world = new Quaternion().setFromUnitVectors(current.normalize(), desired.normalize())
+        .multiply(joint.getWorldQuaternion(new Quaternion()));
     const parent = joint.parent?.getWorldQuaternion(new Quaternion()) ?? new Quaternion();
     joint.quaternion.copy(parent.invert().multiply(world));
     joint.updateWorldMatrix(false, true);
 }
-/** Analytic two-bone reach, using the actual native skeleton and current DNA proportions. */
-function reach(human: MeshyHuman, side: 'Left' | 'Right', target: Vector3) {
-    const find = (part: string) => human.fit.nativeSkeleton.bones.find(bone => bone.name.endsWith(side + part));
-    const upper = find('Arm'), lower = find('ForeArm'), hand = find('Hand');
+/** Analytic two-bone reach measured on the posed resident. Generated hands
+ * use their actual contact point beyond the wrist for instrument placement. */
+function reach(human: ResidentRig, side: Side, target: Vector3, contact?: Vector3) {
+    const { upper, lower, hand } = arm(human, side);
     if (!upper || !lower || !hand) return 0;
     const a = upper.getWorldPosition(new Vector3()), b = lower.getWorldPosition(new Vector3());
     const c = hand.getWorldPosition(new Vector3());
     const l1 = a.distanceTo(b), l2 = b.distanceTo(c);
     if (l1 < .001 || l2 < .001) return 0;
+    const palmTarget = contact ?? target;
+    if ('rigView' in human) {
+        const offset = human.rigView.hand(code(side)).distanceTo(c);
+        const direction = palmTarget.clone().sub(contact ? target : b).normalize();
+        target = palmTarget.clone().addScaledVector(direction, -offset);
+    }
     const vector = target.clone().sub(a);
     const distance = Math.max(.01, Math.min(vector.length(), l1 + l2 - .001));
     const direction = vector.normalize();
@@ -56,6 +81,10 @@ function reach(human: MeshyHuman, side: 'Left' | 'Right', target: Vector3) {
         .addScaledVector(bend, Math.sqrt(Math.max(0, l1 * l1 - along * along)));
     swing(upper, lower, elbow);
     swing(lower, hand, target);
+    if ('rigView' in human) {
+        swing(hand, human.rigView.hand(code(side)), palmTarget);
+        return human.rigView.hand(code(side)).distanceTo(palmTarget);
+    }
     return hand.getWorldPosition(new Vector3()).distanceTo(target);
 }
 
@@ -97,28 +126,30 @@ export class WeddingEnsemble {
             if (!resident) continue;
             active.add(role.id);
             let performer = this.performers.get(role.id);
-            if (performer && (performer.human !== resident.human || performer.role.role !== role.role ||
+            const rigHead = midline(resident.human, 'Head');
+            if (performer && (performer.human !== resident.human || performer.rigHead !== rigHead || performer.role.role !== role.role ||
                 propFor(performer.role) !== propFor(role))) {
                 this.release(performer); this.performers.delete(role.id); performer = undefined;
             }
             if (!performer) {
-                performer = { ...resident, role };
+                performer = { ...resident, role, rigHead };
                 this.performers.set(role.id, performer);
             }
             const propId = propFor(role);
             if (propId && !performer.prop && this.templates.has(propId)) {
                 performer.prop = this.templates.get(propId)!.clone(true);
-                if (propId === 'wedding-crown') {
-                    this.attachCrown(resident.human, performer.prop);
-                    const headwearId = resident.human.root.userData.selectedAssets?.headwear;
-                    const node = resident.human.fit.modules.get(headwearId);
-                    if (node && performer.prop.parent) {
-                        performer.headwear = { node, visible: node.visible };
-                        node.visible = false;
-                    }
-                } else resident.human.root.add(performer.prop);
+                if (propId === 'wedding-crown') this.attachCrown(resident.human, performer.prop);
+                else resident.human.root.add(performer.prop);
             }
-
+            if (propId === 'wedding-crown' && performer.prop?.parent) {
+                const human = resident.human, headwearId = human.root.userData.selectedAssets?.headwear;
+                const node = ('rigView' in human ? human.rigView.modules : human.fit.modules).get(headwearId);
+                if (node !== performer.headwear?.node) {
+                    if (performer.headwear) performer.headwear.node.visible = performer.headwear.visible;
+                    performer.headwear = node ? { node, visible: node.visible } : undefined;
+                    if (node) node.visible = false;
+                }
+            }
         }
         for (const [id, performer] of this.performers) if (!active.has(id)) {
             this.release(performer); this.performers.delete(id);
@@ -131,14 +162,12 @@ export class WeddingEnsemble {
                 .sub(person.human.root.getWorldPosition(new Vector3()));
             forward.y = 0;
             forward.normalize();
-            const spine = person.human.fit.nativeSkeleton.bones.find(bone => bone.name.endsWith('Spine'));
-            const head = person.human.fit.nativeSkeleton.bones.find(bone => bone.name.endsWith('Head'));
+            const spine = midline(person.human, 'Spine'), head = midline(person.human, 'Head');
             if (spine && head) swing(spine, head, head.getWorldPosition(new Vector3()).addScaledVector(forward, .17));
             // A small native clavicle reach brings the hands forward without a deep torso bow.
-            for (const side of ['Left', 'Right']) {
-                const shoulder = person.human.fit.nativeSkeleton.bones.find(bone => bone.name.endsWith(side + 'Shoulder'));
-                const arm = person.human.fit.nativeSkeleton.bones.find(bone => bone.name.endsWith(side + 'Arm'));
-                if (shoulder && arm) swing(shoulder, arm, arm.getWorldPosition(new Vector3()).addScaledVector(forward, .045));
+            for (const side of sides) {
+                const { clavicle, upper } = arm(person.human, side);
+                if (clavicle && upper) swing(clavicle, upper, upper.getWorldPosition(new Vector3()).addScaledVector(forward, .045));
             }
         }
         const joined = couple.length === 2 ? this.shoulderCenter(couple[0].human)
@@ -160,24 +189,46 @@ export class WeddingEnsemble {
             this.pose(performer, seconds, hands);
         }
     }
-    private attachCrown(human: MeshyHuman, crown: Object3D) {
-        const socket = human.fit.sockets.get('socket_head_top');
+    private attachCrown(human: ResidentRig, crown: Object3D) {
+        const socket = 'rigView' in human ? human.rigView.headSocket : human.fit.sockets.get('socket_head_top');
         if (!socket) return;
-        // Fit once to the real posed scalp in its fitted socket frame. The native
-        // head joint is behind/below the scalp and is not a hat placement point.
-        const surface = human.fit.surface('posed');
         human.root.updateWorldMatrix(true, true);
-        const toSocket = socket.matrixWorld.clone().invert().multiply(human.fit.mesh.matrixWorld);
-        const scalp = new Box3();
-        for (let vertex = 0; vertex < surface.regions.length; vertex++) {
-            if (surface.regions[vertex] !== 'HEAD') continue;
-            scalp.expandByPoint(new Vector3().fromArray(surface.positions, vertex * 3).applyMatrix4(toSocket));
+        const mesh = 'rigView' in human ? human.rigView.scalp : human.fit.mesh;
+        const toSocket = socket.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
+        const scalp = new Box3(), vertex = new Vector3();
+        if ('rigView' in human) {
+            for (let i = 0; i < mesh.geometry.getAttribute('position').count; i++)
+                scalp.expandByPoint(mesh.getVertexPosition(i, vertex).applyMatrix4(toSocket));
+        } else {
+            const surface = human.fit.surface('posed');
+            for (let i = 0; i < surface.regions.length; i++) if (surface.regions[i] === 'HEAD')
+                scalp.expandByPoint(vertex.fromArray(surface.positions, i * 3).applyMatrix4(toSocket));
         }
         if (scalp.isEmpty()) return;
         const asset = new Box3().setFromObject(crown);
         const size = asset.getSize(new Vector3()), head = scalp.getSize(new Vector3());
         const center = scalp.getCenter(new Vector3()), assetCenter = asset.getCenter(new Vector3());
-        const sx = (head.x + .045) / size.x, sz = (head.z + .045) / size.z;
+        let band = scalp;
+        if ('rigView' in human) {
+            // Measure the ring at its own height. Ears and noses are lower and
+            // should not widen the crown or push it forward on a broad face.
+            const at = scalp.max.y - head.y * .19, ring = new Box3();
+            const geom = mesh.geometry, pos = geom.getAttribute('position'), index = geom.index;
+            const points = [new Vector3(), new Vector3(), new Vector3()];
+            for (let i = 0; i < (index?.count ?? pos.count); i += 3) {
+                points.forEach((v, j) => mesh.getVertexPosition(index?.getX(i + j) ?? i + j, v).applyMatrix4(toSocket));
+                for (let j = 0; j < 3; j++) {
+                    const a = points[j], b = points[(j + 1) % 3];
+                    if ((a.y <= at) !== (b.y <= at))
+                        ring.expandByPoint(vertex.lerpVectors(a, b, (at - a.y) / (b.y - a.y)));
+                }
+            }
+            if (!ring.isEmpty()) band = ring;
+        }
+        const span = band.getSize(new Vector3());
+        band.getCenter(center);
+        const clearance = 'rigView' in human ? Math.max(span.x, span.z) * .10 : .045;
+        const sx = (span.x + clearance) / size.x, sz = (span.z + clearance) / size.z;
         const sy = Math.min(sx, sz);
         crown.scale.set(sx, sy, sz);
         crown.position.set(center.x - assetCenter.x * sx,
@@ -190,13 +241,18 @@ export class WeddingEnsemble {
         // zero-time inspection without accumulating our own overlay.
         for (const saved of performer.pose ?? [])
             if (saved.bone.quaternion.equals(saved.applied)) saved.bone.quaternion.copy(saved.before);
-        performer.pose ??= human.fit.nativeSkeleton.bones.filter(bone => /(Left|Right)(Shoulder|Arm|ForeArm|Hand)$/.test(bone.name) || bone.name.endsWith('Spine'))
-            .map(bone => ({ bone, before: bone.quaternion.clone(), applied: bone.quaternion.clone() }));
+        if (!performer.pose) {
+            const bones = [midline(human, 'Spine'), ...sides.flatMap(side => {
+                const { clavicle, upper, lower, hand } = arm(human, side);
+                return [clavicle, upper, lower, hand];
+            })].filter((bone): bone is Bone => Boolean(bone));
+            performer.pose = bones.map(bone => ({ bone, before: bone.quaternion.clone(), applied: bone.quaternion.clone() }));
+        }
         for (const saved of performer.pose) saved.before.copy(saved.bone.quaternion);
         human.root.updateWorldMatrix(true, true);
     }
-    private shoulderCenter(human: MeshyHuman) {
-        const shoulders = human.fit.nativeSkeleton.bones.filter(bone => /(Left|Right)Arm$/.test(bone.name));
+    private shoulderCenter(human: ResidentRig) {
+        const shoulders = sides.map(side => arm(human, side).upper).filter((bone): bone is Bone => Boolean(bone));
         return shoulders.reduce((sum, bone) => sum.add(bone.getWorldPosition(new Vector3())), new Vector3())
             .divideScalar(Math.max(1, shoulders.length));
     }
@@ -221,10 +277,13 @@ export class WeddingEnsemble {
             left = point(.21 * scale, h * .48 + .35 * scale, h * .09 + .035 * scale);
             right = point(-.035 * scale, h * .48 + (.30 + .018 * pulse) * scale, h * .09 + .08 * scale);
         } else if (role.instrument === 'wedding-flute') {
-            const head = human.fit.nativeSkeleton.bones.find(bone => bone.name.endsWith('Head'));
             human.root.updateWorldMatrix(true, true);
-            const mouth = head ? human.root.worldToLocal(head.getWorldPosition(new Vector3())) : point(0, h * .88, 0);
-            mouth.add(point(0, -.08 * scale, .14 * scale));
+            const scalp = 'rigView' in human ? human.rigView.scalp : undefined;
+            const lip = scalp?.geometry.userData.landmarks?.seamUpper?.[0];
+            const head = midline(human, 'Head');
+            const mouth = scalp && lip ? human.root.worldToLocal(scalp.localToWorld(new Vector3().fromArray(lip))) :
+                (head ? human.root.worldToLocal(head.getWorldPosition(new Vector3())) : point(0, h * .88, 0))
+                    .add(point(0, -.08 * scale, .14 * scale));
             if (prop) { prop.position.copy(mouth); prop.scale.set(.32 * scale, .13 * scale, .13 * scale); }
             left = mouth.clone().add(point(.14 * scale, .02 * scale, .025 * scale));
             right = mouth.clone().add(point(-.14 * scale, .02 * scale, .025 * scale));
@@ -234,10 +293,7 @@ export class WeddingEnsemble {
             right = point(-.01 * scale, h * .56 + .22 * scale, h * .11 + (.075 + .025 * pulse) * scale);
         } else {
             human.root.updateWorldMatrix(true, true);
-            const shoulders = human.fit.nativeSkeleton.bones.filter(bone => /(Left|Right)Arm$/.test(bone.name));
-            const center = shoulders.reduce((sum, bone) => sum.add(bone.getWorldPosition(new Vector3())), new Vector3())
-                .divideScalar(Math.max(1, shoulders.length));
-            human.root.worldToLocal(center);
+            const center = human.root.worldToLocal(this.shoulderCenter(human));
             const clapping = role.role === 'clapper';
             const gap = clapping ? .035 + .12 * (.5 + .5 * pulse) : .18;
             const drop = clapping ? .18 : role.role === 'officiant' ? .20 : .30;
@@ -247,12 +303,13 @@ export class WeddingEnsemble {
         }
         human.root.updateWorldMatrix(true, true);
         this.maximumGripError = Math.max(this.maximumGripError,
-            reach(human, 'Left', human.root.localToWorld(left)), reach(human, 'Right', human.root.localToWorld(right)));
-        if (hands) for (const side of ['Left', 'Right'] as const) {
-            const hand = human.fit.nativeSkeleton.bones.find(bone => bone.name.endsWith(side + 'Hand'));
-            const fingertips = human.fit.nativeSkeleton.bones.find(bone => bone.name.endsWith(side + 'HandMiddle4'));
-            if (hand && fingertips) swing(hand, fingertips, side === 'Left' ? hands.leftContact : hands.rightContact);
+            reach(human, 'Left', human.root.localToWorld(left), hands?.leftContact),
+            reach(human, 'Right', human.root.localToWorld(right), hands?.rightContact));
+        if (hands && !('rigView' in human)) for (const side of sides) {
+            const { hand, fingertip } = arm(human, side);
+            if (hand && fingertip) swing(hand, fingertip, side === 'Left' ? hands.leftContact : hands.rightContact);
         }
+        if ('rigView' in human) human.rigView.syncAttachments?.();
         for (const saved of performer.pose ?? []) saved.applied.copy(saved.bone.quaternion);
     }
     private release(performer: Performer) {
@@ -262,6 +319,7 @@ export class WeddingEnsemble {
             for (const saved of performer.pose ?? [])
                 if (saved.bone.quaternion.equals(saved.applied)) saved.bone.quaternion.copy(saved.before);
             performer.human.root.updateWorldMatrix(true, true);
+            if ('rigView' in performer.human) performer.human.rigView.syncAttachments?.();
         }
     }
     stop() {

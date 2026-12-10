@@ -1,5 +1,7 @@
 import type { NativeEncounterPoseRequest } from '../characters/NativeEncounterPose';
-import { fjordHumanFactory, meshyAnimationClips, type MeshyHuman } from '../characters/MeshyHuman';
+import { meshyAnimationClips } from '../characters/MeshyHuman';
+import { GoldenHumanFactory } from '../characters/golden/GoldenHumanFactory';
+import type { GoldenHuman } from '../characters/golden/GoldenHuman';
 import type { CulturalMotion, CulturalMotionRequest } from '../characters/CulturalMotion';
 import type { CulturalAnimationName } from '../characters/HumanCulturalAnimations';
 import { universalHumanProfile } from '../characters/UniversalHumanProfile';
@@ -20,14 +22,14 @@ import { placeSettlement } from '../world/PlaceSettlement';
 import type { FjordEntity } from './FjordProjection';
 import type { PortraitRequest } from '../characters/CharacterPortraits';
 import { parseFacialShape } from '../characters/FacialIdentity';
-import {FjordWardrobe} from './FjordWardrobe';
+import {FjordWardrobe, fjordWardrobePresentation} from './FjordWardrobe';
 import { measureBuildEnvelope } from '../construction/BuildEnvelope';
 import { characterSync, type CharacterPreparationObserver } from '../characters/CharacterPreparation';
 /** Reuse verified Fjordside DNA bodies and source livestock clips, with independent instance ownership. */
 export class FjordModels {
     readonly diagnostics: string[] = [];
-    private wardrobe: FjordWardrobe;
-    private actors = new Map<Object3D, { human?: MeshyHuman; mixer?: AnimationMixer;
+    private wardrobe: FjordWardrobe<GoldenHuman>;
+    private actors = new Map<Object3D, { human?: GoldenHuman; mixer?: AnimationMixer;
         clips?: import('three').AnimationClip[]; action?: import('three').AnimationAction;
         fingerprint?: string; paceSignature?: string; resumeGrazeTime?: number; embarked?: boolean;
         materialRevision?: number;
@@ -46,7 +48,7 @@ export class FjordModels {
                 actor.human!.applyDNA({ ...entity.dna!, age: Math.min(100, entity.dna!.age) }, profile,
                     { face: entity.facialIdentity }));
             actor.fingerprint = fingerprint;
-            model.scale.setScalar(entity.transform!.scale / (1 - .35 * profile.weights.Child));
+            model.scale.setScalar(entity.transform!.scale);
             const paceSignature = JSON.stringify([model.scale.toArray(), profile.motion]);
             if (!actor.human.lastFitRetained || actor.paceSignature !== paceSignature) {
                 const position = model.position.clone(), rotation = model.quaternion.clone();
@@ -156,7 +158,7 @@ export class FjordModels {
         if (!played) actor.culturalEvent = undefined;
         return played;
     }
-    weddingResident(model: Object3D): MeshyHuman | undefined {
+    weddingResident(model: Object3D): GoldenHuman | undefined {
         const actor = this.actors.get(model);
         return actor?.human && !actor.embarked && !actor.human.isDisposed ? actor.human : undefined;
     }
@@ -198,7 +200,8 @@ export class FjordModels {
                 actor.human.stopPresentationClip();
             }
             const humanState = state === 'Graze' || state === 'Rest' || state === 'HumanInteraction' ? 'Idle' : state;
-            if (actor.human.clips.some(c => c.name === meshyAnimationClips[humanState])) {
+            const sourceClip = actor.human.sourceAnimation?.(humanState) ?? meshyAnimationClips[humanState];
+            if (actor.human.clips.some(c => c.name === sourceClip)) {
                 actor.human.setAnimation(humanState);
                 const groundSpeed = state === 'Run' ? actor.runGroundSpeed ?? 0 : actor.groundSpeed;
                 actor.human.setPlaybackRate(state === 'Walk' || state === 'Run' ?
@@ -273,22 +276,24 @@ export class FjordModels {
     private motionSources = new WeakMap<Object3D, { clips: import('three').AnimationClip[]; pace: number }>();
     constructor(private assets: AssetManager, private preparation?: CharacterPreparationObserver,
         private decorateMaterials?: (root: Object3D) => void,
-        private humans = fjordHumanFactory('standard'), private quality: PresentationQuality = 'standard') {
+        private humans = new GoldenHumanFactory(), private quality: PresentationQuality = 'standard') {
         this.wardrobe = new FjordWardrobe(humans, message => {
             if (!this.diagnostics.includes(message)) this.diagnostics.push(message);
         });
     }
     async create(entity: FjordEntity): Promise<Object3D> {
         if (entity.kind === 'persona' && entity.dna) {
+            let human: GoldenHuman | undefined;
             try {
-                const human = await this.humans.createWorld({ ...entity.dna, age: Math.min(100, entity.dna.age) },
+                human = await this.humans.createWorld({ ...entity.dna, age: Math.min(100, entity.dna.age) },
                     entity.visualProfile, entity.facialIdentity, this.preparation && Object.assign(
                         (sample: Parameters<CharacterPreparationObserver>[0]) =>
-                            this.preparation!({ ...sample, subject: entity.id }), { enabled: this.preparation.enabled }));
+                            this.preparation!({ ...sample, subject: entity.id }), { enabled: this.preparation.enabled }), fjordWardrobePresentation(entity));
                 this.actors.set(human.root, { human, pace: 0, groundSpeed: 0, state: 'Idle' });
                 await this.reconcile(human.root, entity);
                 return human.root;
             } catch (error) {
+                if (human) this.release(human.root);
                 this.diagnostics.push(entity.id + ': DNA body unavailable; explicit static fallback — ' + String(error));
             }
         }
@@ -374,11 +379,8 @@ export class FjordModels {
     private async load(entity: FjordEntity) {
         let url: string, height: number | undefined, pace = 0;
         try {
-            if (entity.kind === 'persona') {
-                url = 'game-assets/human/Human_LOD2.glb';
-                height = 1.8;
-            }
-            else if (entity.kind === 'cattle') {
+            if (entity.kind === 'persona') return this.placeholder(entity);
+            if (entity.kind === 'cattle') {
                 const reference = livestockPresentation(entity.asset);
                 if (!reference) throw new Error('Livestock model unavailable');
                 const response = await fetch(import.meta.env.BASE_URL + reference.directory + '/manifest.json');
@@ -424,21 +426,21 @@ export class FjordModels {
         }
         catch (error) {
             this.diagnostics.push(entity.asset + ': explicit metric placeholder — ' + String(error));
-            const root = new Group();
-            const person = entity.kind === 'persona';
-            const dimensions: [
-                number,
-                number,
-                number
-            ] = entity.kind === 'longship' ? [1.5, .5, 4] :
-                entity.asset === 'baby' ? [.4, .6, .9] : [.6, 1.1, 1.6];
-            const mesh = new Mesh(person ? new CapsuleGeometry(.2, 1.4, 3, 6) : new BoxGeometry(...dimensions), new MeshStandardMaterial({ color: person ? 0xc6ad86 : 0x887461, roughness: 1 }));
-            mesh.position.y = person ? .9 : dimensions[1] / 2;
-            root.add(mesh);
-            root.userData.placeholder = true;
-            this.loaded.add(root);
-            return root;
+            return this.placeholder(entity);
         }
+    }
+    private placeholder(entity: FjordEntity) {
+        const root = new Group();
+        const person = entity.kind === 'persona';
+        const dimensions: [number, number, number] = entity.kind === 'longship' ? [1.5, .5, 4] :
+            entity.asset === 'baby' ? [.4, .6, .9] : [.6, 1.1, 1.6];
+        const geometry = person ? new CapsuleGeometry(.2, 1.4, 3, 6) : new BoxGeometry(...dimensions);
+        const mesh = new Mesh(geometry, new MeshStandardMaterial({ color: person ? 0xc6ad86 : 0x887461, roughness: 1 }));
+        mesh.position.y = person ? .9 : dimensions[1] / 2;
+        root.add(mesh);
+        root.userData.placeholder = true;
+        this.loaded.add(root);
+        return root;
     }
     dispose() {
         for (const model of this.actors.keys()) this.release(model);

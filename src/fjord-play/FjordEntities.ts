@@ -42,14 +42,18 @@ interface YardFloor {
 function actorBounds(model: Object3D) {
     const box = new Box3(), vertex = new Vector3(), relative = new Matrix4();
     const inverse = model.matrixWorld.clone().invert();
-    model.traverse(part => {
+    // A resident can be hidden indoors. Its own visibility must not discard
+    // its local bounds, but inactive clothing and hidden tools must be skipped.
+    function measure(part: Object3D) {
         if (!(part instanceof Mesh)) return;
         const positions = part.geometry.getAttribute('position');
         if (!positions) return;
         relative.multiplyMatrices(inverse, part.matrixWorld);
         for (let i = 0; i < positions.count; i++)
             box.expandByPoint(part.getVertexPosition(i, vertex).applyMatrix4(relative));
-    });
+    }
+    measure(model);
+    for (const child of model.children) child.traverseVisible(measure);
     return box;
 }
 

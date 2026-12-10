@@ -236,7 +236,8 @@ test('existing male hair variants are stable across occupation and age without c
     assert.equal(variants.size, 4);
     assert.equal(fjordHairAsset({...entity(), dna: undefined}), 'none');
     assert.equal(fjordHairAsset({...entity(), kind: 'cattle'}), 'none');
-    assert.equal(fjordHairAsset(entity(null, 'male', 5)), 'none');
+    assert.equal(fjordHairAsset(entity(null, 'male', 2)), 'none');
+    assert.ok(fjordShortHairAssets.includes(fjordHairAsset(entity(null, 'male', 4))));
 });
 
 test('children keep the existing short-hair selection until adult bindings become eligible', () => {

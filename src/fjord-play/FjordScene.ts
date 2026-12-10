@@ -45,7 +45,7 @@ import { modelTextureLabel } from '../config/GamePackageTextures';
 import { fjordTerrain, fjordSnowLine } from '../config/FjordTerrain';
 import { fjordPresentation } from '../config/FjordPresentation';
 import { fjordLighting } from '../config/FjordLighting';
-import { resolvePresentationQuality, worldResidentDetail, type PresentationQuality } from '../config/PresentationQuality';
+import { resolvePresentationQuality, type PresentationQuality } from '../config/PresentationQuality';
 import { Color, Vector2, Vector3, Plane, Raycaster, RingGeometry, MeshBasicMaterial, DoubleSide, Clock, PerspectiveCamera, Scene, Mesh, Texture } from 'three';
 import { AssetManager, type AssetKey } from '../core/AssetManager';
 import { createRenderer } from '../core/Renderer';
@@ -61,7 +61,7 @@ import { FjordEntities } from './FjordEntities';
 import { fjordGroundWeights } from './FjordGround';
 import { dressingHomes } from './SettlementDressing';
 import { SettlementDressingLayer } from './SettlementDressingLayer';
-import { fjordHumanFactory } from '../characters/MeshyHuman';
+import { GoldenHumanFactory } from '../characters/golden/GoldenHumanFactory';
 import { ResidentPortraitStudio } from '../characters/ResidentPortraitStudio';
 import type { PortraitRequest } from '../characters/CharacterPortraits';
 import type { PlaytestPerformance } from './PlaytestPerformance';
@@ -150,8 +150,6 @@ export function createFjordScene(options: {
     let weddingId: string | undefined;
     let weddingMusicStarted = false;
     let weddingObstacles: Box3[] = [];
-    let culturalMotionReady = false;
-    let preparingCultureEvent = '';
     let lastCulturalPhase = '';
     let cultureSuspended = false;
     const culturalVisible = () => {
@@ -219,9 +217,9 @@ export function createFjordScene(options: {
     const constructionGpu = new ConstructionGpuPreparation();
     renderer.localClippingEnabled = true;
     const textureQuality = query.get('originalModelTextures') === '1' ? 'standard' : initialQuality;
-    const humans = fjordHumanFactory(textureQuality);
+    const humans = new GoldenHumanFactory();
     const portraits = new ResidentPortraitStudio(renderer, undefined,
-        input => humans.create(input.dna, worldResidentDetail.lod, input.profile, input.presentation, input.face),
+        input => humans.create(input.dna, input.profile, input.presentation, input.face),
         operation => diagnostics ? diagnostics.draw(renderer, 'portrait', operation) : operation());
     const controller = new RTSCameraController(camera, canvas, 'pan');
     const weddingCamera = new WeddingCamera(camera, controller, point => {
@@ -404,7 +402,6 @@ export function createFjordScene(options: {
         updateCeremonyVisuals(weddingId ? culture?.inspect() ?? null : null, !!weddingId);
         culturalMotion.reset();
         models?.stopCulture();
-        preparingCultureEvent = '';
         cultureSuspended = true;
         const frame = culture?.inspect();
         lastCulturalPhase = frame ? frame.id + ':' + frame.phase : '';
@@ -989,7 +986,6 @@ export function createFjordScene(options: {
         const phaseKey = culturalFrame ? culturalFrame.id + ':' + culturalFrame.phase : '';
         const suspended = !running || document.hidden || !culturalFrame?.visible || reducedMotion.matches;
         if (suspended && !cultureSuspended) {
-            preparingCultureEvent = '';
             culturalMotion.reset();
             models!.stopCulture();
         }
@@ -998,17 +994,11 @@ export function createFjordScene(options: {
             culturalMotion.reset();
             models!.stopCulture();
             lastCulturalPhase = phaseKey;
-            if (culturalFrame && !suspended && !reducedMotion.matches) {
-                if (!culturalFrame.wedding && culturalFrame.phase !== 'approach' && culturalMotionReady && culturalFrame.phaseElapsedSeconds <= .15) {
-                    layer!.playCulture(culturalMotion, culturalFrame);
-                }
+            // Both ceremony clips ship with the residents' retargeted motion bank.
+            if (culturalFrame && !suspended && !culturalFrame.wedding &&
+                culturalFrame.phase !== 'approach' && culturalFrame.phaseElapsedSeconds <= .15) {
+                layer!.playCulture(culturalMotion, culturalFrame);
             }
-        }
-        if (!culturalFrame?.wedding && culturalFrame?.phase === 'approach' && !suspended && !culturalMotionReady &&
-            preparingCultureEvent !== culturalFrame.id) {
-            preparingCultureEvent = culturalFrame.id;
-            void culturalMotion.prepare({ eventId: culturalFrame.id, visible: true })
-                .then(clips => { if (clips && !inactive()) culturalMotionReady = true; });
         }
         layer!.advance(motion!, motionDelta, running && !document.hidden);
         updateWedding(culturalFrame ?? null, running && !document.hidden);

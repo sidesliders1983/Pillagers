@@ -1,9 +1,15 @@
-import {Bone, Vector3} from 'three';
-import type {MeshyHuman} from '../characters/MeshyHuman';
-import type {UniversalHuman, HumanAnimation} from './UniversalHuman';
+import {Bone, Vector3, type Object3D} from 'three';
+interface GaitModel {
+    readonly root:Object3D;
+    readonly clips:readonly {name:string;duration:number}[];
+    readonly animationState:{time:number};
+    sampleAnimation(animation:string,time:number):void;
+    sampleGait?(time: number, sourceClip: string): void;
+    restoreGaitPose?(): void;
+}
 
 /** Estimate an in-place gait's pace from backward travel of its low stance feet. */
-export function humanPreviewGroundSpeed(model: MeshyHuman | UniversalHuman, animation: string) {
+export function humanPreviewGroundSpeed(model: GaitModel, animation: string) {
     if (!['Walk', 'Run', 'InjuredWalk', 'Walking', 'Running', 'Unsteady_Walk'].includes(animation)) {
         return 0;
     }
@@ -25,13 +31,15 @@ export function humanPreviewGroundSpeed(model: MeshyHuman | UniversalHuman, anim
     const samples: Vector3[][] = feet.map(() => []);
     try {
         for (let index = 0; index <= steps; index++) {
-            model.sampleAnimation(clip.name as HumanAnimation, index * step);
+            if (model.sampleGait) model.sampleGait(index * step, clip.name);
+            else model.sampleAnimation(clip.name, index * step);
             for (const [foot, bone] of feet.entries()) {
                 samples[foot].push(bone.getWorldPosition(new Vector3()));
             }
         }
     } finally {
-        model.sampleAnimation(clip.name as HumanAnimation, savedTime);
+        if (model.restoreGaitPose) model.restoreGaitPose();
+        else model.sampleAnimation(clip.name, savedTime);
     }
     const velocities: number[] = [];
     for (const points of samples) {
