@@ -199,6 +199,9 @@ export class FjordWardrobe<T extends WardrobeResident = WardrobeResident> {
         if (human.isDisposed) return;
         const selected = fjordClothingSet(entity);
         const presentation = fjordWardrobePresentation(entity);
+        // The studio's legacy Meshy LODs first have fitted hair at six.
+        // Golden residents have their own fitted scalp from age three.
+        if (human.fit && entity.dna && entity.dna.age < 6) presentation.hair = 'none';
         const key = JSON.stringify(presentation);
         let state = this.states.get(human);
         if (!state) {
