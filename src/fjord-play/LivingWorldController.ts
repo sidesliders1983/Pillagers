@@ -104,6 +104,7 @@ export class LivingWorldController {
         if (Number.isFinite(seconds) && seconds > 0) this.presenceTickSeconds = seconds;
     }
     private social = new SocialEncounters();
+    private nextPresenceEncounter: number;
     private surface;
     private campfire;
     private communityReservations: readonly FjordPlot[] = [];
@@ -117,6 +118,7 @@ export class LivingWorldController {
         campfire: SettlementCampfire = settlementCampfire(world)) {
         this.surface = createBlueprintSurface(world);
         this.campfire = campfire;
+        this.nextPresenceEncounter = 2 + ((Math.imul(world.config.seed, 0x9e3779b1) >>> 0) % 2000) / 1000;
     }
     /** Choose one coherent arrangement using the existing known-ground and body-clearance authorities.
      * This bounded check does not route or move anybody; failed routes still use ordinary fallback. */
@@ -383,9 +385,13 @@ export class LivingWorldController {
                 this.cancelVisit(agent);
             }
             agent.entity = entity;
+            if (agent.kind === 'persona' && !this.availableForSocial(agent))
+                this.social.cancel(agent.key, 'resident-unavailable');
             if (presence && this.followsPresence(agent)) {
-                this.social.remove(agent.key);
-                this.cancelVisit(agent);
+                if (!agent.presenceFrame) {
+                    this.social.cancel(agent.key, 'route-owner-changed');
+                    this.cancelVisit(agent);
+                }
                 const previous = agent.presenceFrame;
                 if (!previous) {
                     agent.presenceFrame = { updatedAt: presence.updatedAt, route: [{ x: p.x, z: p.z }],
@@ -414,8 +420,13 @@ export class LivingWorldController {
                     }
                     agent.presenceFrame = { updatedAt: presence.updatedAt, route,
                         distance: presenceRouteLength(route), elapsed: 0, duration: this.presenceTickSeconds };
+                    if (agent.presenceFrame.distance > 1e-8 || presence.moving || presence.routeComplete === false)
+                        this.social.cancel(agent.key, 'resident-route-resumed');
                 }
-            } else if (!presence) agent.presenceFrame = undefined;
+            } else if (!presence) {
+                if (agent.presenceFrame) this.social.cancel(agent.key, 'route-owner-changed');
+                agent.presenceFrame = undefined;
+            }
             if (!presence && !entity.status.expedition && !this.safe(agent, agent)) {
                 this.social.remove(agent.key);
                 agent.x = p.x;
@@ -1139,15 +1150,26 @@ export class LivingWorldController {
             else a.path.shift();
         }
     }
-    private encounterActor(a: Agent) {
+    private availableForSocial(a: Agent) {
+        const status = a.entity.status;
+        const presence = status.presence;
+        return a.kind === 'persona' && a.socialEnabled && (status.age ?? 16) >= 16 &&
+            !status.indoorReason && !status.expedition && !status.encounter && !status.atPhysicalWork &&
+            !this.ownsGathering(a.key) && a.visit?.phase !== 'activity' &&
+            (!presence || presence.mode === 'local' && !presence.suspended && !presence.duty && !presence.incidentId);
+    }
+    private encounterActor(a: Agent, checkPresence = false) {
+        const presence = a.entity.status.presence;
+        const frame = a.presenceFrame;
+        const stationary = !!(checkPresence && presence && !presence.moving && presence.routeComplete !== false && frame &&
+            (frame.distance === 0 || frame.elapsed >= frame.duration));
         const next = a.detour[0] ?? a.path[0];
         const distance = next ? Math.hypot(next.x - a.x, next.z - a.z) : 0;
         const pace = this.runningApproach(a) ? a.runPace! : a.pace;
         return { key: a.key, x: a.x, z: a.z, radius: this.radius(a),
-            velocity: distance > .15 ? { x: (next.x - a.x) / distance * pace,
+            velocity: !presence && distance > .15 ? { x: (next.x - a.x) / distance * pace,
                 z: (next.z - a.z) / distance * pace } : { x: 0, z: 0 },
-            enabled: a.kind === 'persona' && a.socialEnabled && !a.entity.status.presence &&
-                !a.entity.status.expedition && !this.ownsGathering(a.key), busy: a.visit?.phase === 'activity' };
+            enabled: (!presence || stationary) && this.availableForSocial(a), busy: false, stationary };
     }
     private bodyClearance(a: Agent, point: Point2, from: Point2 = a) {
         const dx = point.x - from.x, dz = point.z - from.z;
@@ -1207,8 +1229,7 @@ export class LivingWorldController {
             point => this.bodyClearance(a, point)) ?? [];
     }
     private cattleEncounters() {
-        const people = [...this.agents.values()].filter(a => a.kind === 'persona' && a.socialEnabled &&
-            !a.entity.status.presence && !a.entity.status.expedition && !this.ownsGathering(a.key) && a.visit?.phase !== 'activity');
+        const people = [...this.agents.values()].filter(a => !a.entity.status.presence && this.availableForSocial(a));
         for (const cow of this.agents.values()) {
             if (cow.kind !== 'cattle' || cow.state === 'Rest' || !cow.interactionSeconds || !this.social.available(cow.key)) continue;
             const reference = livestockPresentation(cow.entity.asset);
@@ -1227,11 +1248,26 @@ export class LivingWorldController {
             }
         }
     }
+    private presentSocialPose(a: Agent, dt: number) {
+        const encounter = this.social.inspect(a.key);
+        if (encounter.partnerKey === null) return false;
+        const partner = this.agents.get(encounter.partnerKey)!;
+        a.rotation = turnToward(a.rotation, Math.atan2(partner.x - a.x, partner.z - a.z),
+            dt, residentMovementConfig.turnSpeed);
+        a.speed = 0;
+        a.state = encounter.kind === 'cattleHuman' && a.kind === 'cattle' ? 'HumanInteraction' :
+            encounter.state === 'talking' ? 'Talk' : 'Listen';
+        return true;
+    }
     private step(dt: number) {
         this.metrics.presentationSteps++;
         this.metrics.activeSeconds += dt;
         const actors = [...this.agents.values()];
-        this.social.advance(dt, actors.map(a => this.encounterActor(a)), (first, second) => {
+        // Idle gaps between confirmed routes are sampled within the existing pair scan.
+        // The pose may occupy an idle interval. It never holds back confirmed route steps.
+        const checkPresence = this.metrics.activeSeconds >= this.nextPresenceEncounter;
+        if (checkPresence) this.nextPresenceEncounter = this.metrics.activeSeconds + .6;
+        this.social.advance(dt, actors.map(a => this.encounterActor(a, checkPresence)), (first, second) => {
             const a = this.agents.get(first.key)!, b = this.agents.get(second.key)!;
             return this.segment(a, a, b) && this.segment(b, b, a);
         });
@@ -1245,7 +1281,7 @@ export class LivingWorldController {
         for (const a of this.agents.values()) {
             if (a.entity.status.expedition) continue;
             if (this.followsPresence(a)) {
-                this.advancePresence(a, dt);
+                if (!this.presentSocialPose(a, dt)) this.advancePresence(a, dt);
                 continue;
             }
             const gathering = this.gathering?.participants.get(a.key);
@@ -1291,16 +1327,7 @@ export class LivingWorldController {
                 gathering.dropped = true;
                 this.beginGatheringReturn(a, gathering);
             }
-            const encounter = this.social.inspect(a.key);
-            if (encounter.partnerKey !== null) {
-                const partner = this.agents.get(encounter.partnerKey)!;
-                a.rotation = turnToward(a.rotation, Math.atan2(partner.x - a.x, partner.z - a.z),
-                    dt, residentMovementConfig.turnSpeed);
-                a.speed = 0;
-                a.state = encounter.kind === 'cattleHuman' && a.kind === 'cattle' ? 'HumanInteraction' :
-                    encounter.state === 'talking' ? 'Talk' : 'Listen';
-                continue;
-            }
+            if (this.presentSocialPose(a, dt)) continue;
             if (a.visit) {
                 const visit = a.visit;
                 if (visit.phase !== 'activity') {
@@ -1504,12 +1531,15 @@ export class LivingWorldController {
             outOfZone: actors.filter(a => !this.safe(a, a)).length, bodyOverlaps };
     }
     inspect() {
-        return [...this.agents.values()].map(a => ({ key: a.key, kind: a.kind, x: a.x, y: a.y, z: a.z,
-            rotation: a.rotation, state: a.state, speed: a.speed,
-            visit: a.visit ? structuredClone(a.visit) : null,
-            destination: a.path.length ? { ...a.path[a.path.length - 1] } : null,
-            activity: this.social.inspect(a.key).kind,
-            partnerKey: this.social.inspect(a.key).partnerKey,
-            cooldown: this.social.inspect(a.key).cooldown, walkable: this.safe(a, a) }));
+        return [...this.agents.values()].map(a => {
+            const encounter = this.social.inspect(a.key);
+            return { key: a.key, kind: a.kind, x: a.x, y: a.y, z: a.z,
+                rotation: a.rotation, state: a.state, speed: a.speed,
+                visit: a.visit ? structuredClone(a.visit) : null,
+                destination: a.path.length ? { ...a.path[a.path.length - 1] } : null,
+                activity: encounter.kind, partnerKey: encounter.partnerKey, cooldown: encounter.cooldown,
+                interactionPhase: encounter.state, remainingTime: encounter.remaining,
+                cancellationReason: encounter.cancellationReason, walkable: this.safe(a, a) };
+        });
     }
 }

@@ -73,6 +73,10 @@ export function presenceRoutePosition(route: readonly Point2[], travelled: numbe
 export function residentAtHome(state: SimulationState, id: string) {
     return state.personas[id]?.deathWinter === null && !personaAway(state, id) && !miningBusy(state, id);
 }
+export function residentAtFortificationWork(state: SimulationState, id: string) {
+    return state.personas[id]?.occupation === 'boatbuilder' &&
+        state.fortifications?.projects.some(project => project.status === 'building' && project.workerId === id);
+}
 /** Physical departures use saved bodies; pre-adoption campaigns retain their presentation contract. */
 export function canonicalDepartureOrigins(state: SimulationState, memberIds: readonly string[],
     proposed?: Record<string, Point2>) {
@@ -368,8 +372,7 @@ export function advanceResidentPresence(state: SimulationState, context: Physica
             if (samePoint(actor.position, actor.home) || !setPresenceRoute(actor, actor.home, context))
                 actor.mode = 'local';
         }
-        const atWork = state.personas[id].occupation === 'boatbuilder' &&
-            state.fortifications?.projects.some(project => project.status === 'building' && project.workerId === id);
+        const atWork = residentAtFortificationWork(state, id);
         if (!atWork && actor.mode === 'local' && actor.travelled >= actor.distance && policy.ambientRadius > 0) {
             let hash = 0;
             for (const letter of id) hash = (Math.imul(hash, 31) + letter.charCodeAt(0)) >>> 0;

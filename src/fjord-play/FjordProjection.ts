@@ -1,7 +1,7 @@
 import { projectEncounterCue, projectCombatDeaths, type FjordEncounterCue, type FjordCombatDeath } from './EncounterPresentation';
 import { equipmentFor, type PersonalEquipment } from '../simulation/Smithery';
 import { miningWorkerPosition } from '../simulation/Mining';
-import { inspectResidentPresence } from '../simulation/ResidentPresence';
+import { inspectResidentPresence, residentAtFortificationWork } from '../simulation/ResidentPresence';
 import type { CustodyRecord } from '../simulation/TransitCargo';
 import { communityHearthAccess, communityHearthOccupancy, communityHearthReservation,
     resolveCommunityHearthPlacement } from './CommunityHearthPlacement';
@@ -65,6 +65,7 @@ export interface FjordResidentPresence {
     home: Point2;
     rotation: number;
     moving: boolean;
+    routeComplete?: boolean;
     updatedAt: number;
     mode: 'local' | 'watch' | 'warn' | 'mobilise' | 'withdraw' | 'return';
     incidentId: string | null;
@@ -99,6 +100,7 @@ export interface FjordEntity {
         occupation?: string | null;
         equipment?: PersonalEquipment;
         workEligible?: boolean;
+        atPhysicalWork?: boolean;
         workHomeId?: string;
         stage?: string;
         species?: string;
@@ -130,6 +132,7 @@ function residentPresenceView(state: SimulationState, id: string): FjordResident
     route.push({ ...actor.position });
     return { position: { ...actor.position }, previousPosition: { ...actor.previousPosition }, route,
         home: { ...actor.home }, rotation: actor.rotation, moving: actor.moving, updatedAt: actor.updatedAt,
+        routeComplete: actor.travelled >= actor.distance,
         mode: actor.mode, incidentId: actor.incidentId, facing: actor.facing ? { ...actor.facing } : null,
         suspended: actor.ceremonyUntil !== null && actor.ceremonyUntil > state.time.winter * state.ticksPerWinter + state.time.tick,
         ...(actor.duty ? { duty: { ...actor.duty } } : {}) };
@@ -470,6 +473,7 @@ export function projectFjordSettlement(state: SimulationState, world: WorldBluep
                     aboardShip: transport?.shipId, aboardAnchor: transport ? aboardAnchor : undefined,
                     sex: p.dna.sex, age, indoorReason, occupation: p.occupation, equipment: equipmentFor(state, id),
                     workEligible: state.mechanics ? inspectWork(state, id).reason === null : false,
+                    atPhysicalWork: residentAtFortificationWork(state, id),
                     workHomeId: residence?.buildingId ?? undefined });
             const appearance = projectResidentAppearance(state, id)!;
             entities[entities.length - 1].dna = appearance.dna;

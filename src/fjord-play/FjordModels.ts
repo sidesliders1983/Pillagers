@@ -127,8 +127,8 @@ export class FjordModels {
     }
     socialEnabled(model: Object3D) {
         const human = this.actors.get(model)?.human;
-        const available = Boolean(human && ['Talk', 'Listen'].every(state =>
-            human.clips.some(clip => clip.name === meshyAnimationClips[state as 'Talk' | 'Listen'])));
+        const available = Boolean(human && (['Talk', 'Listen'] as const).every(state =>
+            human.clips.some(clip => clip.name === (human.sourceAnimation?.(state) ?? meshyAnimationClips[state]))));
         if (human && !available) {
             const message = model.name + ': missing Talk/Listen source clips; social encounters disabled.';
             if (!this.diagnostics.includes(message)) this.diagnostics.push(message);
