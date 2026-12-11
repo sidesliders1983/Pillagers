@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { loadTypeScript } from '../load-typescript.mjs';
 
@@ -18,25 +18,29 @@ const variants = (process.env.QA_LAYERS || 'none;all').split(';');
 const sampleFrames = Number(process.env.QA_FRAMES || 10);
 assert.ok(Number.isInteger(sampleFrames) && sampleFrames >= 0);
 const digest = value => createHash('sha256').update(value).digest('hex');
-const seed = 17;
 
-const session = new GameplaySession(seed);
-session.loadJSON(serializeState(createCampaign(seed, { initialFood: 3000, initialMaterials: 1000 },
-    { fertilityChanceBps: 0, careerReviewWinters: 0, mortalityBands: [{ minAge: 0, chanceBps: 0 }] },
-    { enabled: false }, {}, { enabled: true }, {}, 'summer-800-v1')));
-const shared = new SharedSettlement(session, undefined, true, 'island-pool-v3');
-shared.fjord.enableDiscovery();
-shared.fjord.enableTerritorialAwareness();
-for (const [home, profession] of Object.values(session.snapshot().households).slice(0, 3)
-    .map((home, index) => [home, ['farmer', 'woodworker', 'fisher'][index]])) {
-    session.command({ type: 'AssignOccupation', personaId: home.memberIds[0], occupation: profession });
-    session.command({ type: 'BuildHouse', householdId: home.id });
+function prepareFixture() {
+    const seed = 17;
+    const session = new GameplaySession(seed);
+    session.loadJSON(serializeState(createCampaign(seed, { initialFood: 3000, initialMaterials: 1000 },
+        { fertilityChanceBps: 0, careerReviewWinters: 0, mortalityBands: [{ minAge: 0, chanceBps: 0 }] },
+        { enabled: false }, {}, { enabled: true }, {}, 'summer-800-v1')));
+    const shared = new SharedSettlement(session, undefined, true, 'island-pool-v3');
+    shared.fjord.enableDiscovery();
+    shared.fjord.enableTerritorialAwareness();
+    for (const [home, profession] of Object.values(session.snapshot().households).slice(0, 3)
+        .map((home, index) => [home, ['farmer', 'woodworker', 'fisher'][index]])) {
+        session.command({ type: 'AssignOccupation', personaId: home.memberIds[0], occupation: profession });
+        session.command({ type: 'BuildHouse', householdId: home.id });
+    }
+    session.command({ type: 'SetCampfire', lit: true });
+    const setup = JSON.parse(shared.persist());
+    setup.target = 'fjord';
+    setup.pace.running = false;
+    return JSON.stringify(setup);
 }
-session.command({ type: 'SetCampfire', lit: true });
-const setup = JSON.parse(shared.persist());
-setup.target = 'fjord';
-setup.pace.running = false;
-const fixture = JSON.stringify(setup);
+const fixture = process.env.QA_SAVE ? (await readFile(process.env.QA_SAVE, 'utf8')).trim() : prepareFixture();
+const campaign = JSON.parse(fixture).fjord.campaign;
 await mkdir(out, { recursive: true });
 await writeFile(out + '/seed-17.json', fixture + '\n');
 
@@ -46,7 +50,7 @@ const browser = await chromium.launch({ executablePath,
 const result = {
     source: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
     trackedDiff: digest(execFileSync('git', ['diff', 'HEAD', '--', 'src', 'scripts/qa'])),
-    fixture: { seed, sha256: digest(fixture), time: session.snapshot().time },
+    fixture: { seed: campaign.seed, sha256: digest(fixture), time: campaign.time },
     browser: browser.version(), cases: [], errors: [],
 };
 const write = () => writeFile(out + '/comparisons.json', JSON.stringify(result, null, 2) + '\n');
@@ -89,7 +93,13 @@ try {
                     camera ??= { position: initial.camera.position, target: initial.camera.target };
                     const close = { target: camera.target.map((value, i) => value + [4, 1, 0][i]),
                         position: camera.target.map((value, i) => value + [35, 18, -9][i]) };
-                    const entry = { label, look, layers, tier, viewport, views: {} };
+                    const startup = await page.evaluate(() => {
+                        const raw = document.querySelector('#fjord-canvas').dataset.loadDiagnostics;
+                        if (!raw) return null;
+                        const { firstFrameMs, playableMs, resources } = JSON.parse(raw);
+                        return { firstFrameMs, playableMs, resources };
+                    });
+                    const entry = { label, look, layers, tier, viewport, startup, views: {} };
                     result.cases.push(entry);
                     for (const [view, pose] of Object.entries({ rts: camera, close })) {
                         const frame = await page.evaluate(camera => window.__fjordAudit.golden.capture({ time: 1, camera }), pose);
@@ -128,8 +138,7 @@ try {
                                 return { frames: sample.frames, renderCPU: sample.spans['frame.callback.inclusive'],
                                     shadowCPU: shadowTimes, gpu: sample.gpu, gpuSupported: sample.gpuSupported,
                                     renderer: gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
-                                    programs: renderer.info.programs.length, materials: materials.size, heap: sample.heap,
-                                    elapsedSinceNavigationMS: performance.now() };
+                                    programs: renderer.info.programs.length, materials: materials.size, heap: sample.heap };
                             } finally {
                                 renderer.shadowMap.render = shadows;
                             }

@@ -41,6 +41,31 @@ The tokens tint rendering inputs and are not pixel colors. Normal and roughness 
 
 ## Reproduce the comparison
 
-Run `QA_GOLDEN=1 QA_PORT=5191 node scripts/qa/fjord-runtime-server.mjs`, then run `node scripts/qa/capture-fjord-atmosphere.mjs` with `PLAYWRIGHT_MODULE` pointing at the installed Playwright module. Set `QA_CHROMIUM` to a system Chromium for the software-rendered run. `QA_OUTPUT` selects the output folder. `QA_LAYERS='none;light;palette;fog;dressing;water;all'` produces isolated cases. The script prepares a reproducible seed-17 summer save with three occupied homes, real farm/wood/fish professions, ten residents and a lit campfire via public Core commands. It checks matching Core, blueprint, calendars, actor poses and matrices before writing each visual pair.
+Run `QA_GOLDEN=1 QA_PORT=5191 node scripts/qa/fjord-runtime-server.mjs`, then run `QA_SAVE=docs/qa/fjord-atmosphere-348/seed-17.json node scripts/qa/capture-fjord-atmosphere.mjs` with `PLAYWRIGHT_MODULE` pointing at the installed Playwright module. Set `QA_CHROMIUM` to a system Chromium for the software-rendered run. `QA_OUTPUT` selects the output folder. `QA_LAYERS='none;light;palette;fog;dressing;water;all'` produces isolated cases. Running without `QA_SAVE` builds the seed-17 fixture with three occupied homes, real farm/wood/fish professions, ten residents and a lit campfire via public Core commands. The script checks matching Core, blueprint, calendars, actor poses and matrices before writing each visual pair.
+
+## Review results
+
+The `b28f7fd7` captures use seed 17 at Summer 800, tick 500. Both tiers share the same Core state, geography and resident poses. Each comparison pair opens the same saved campaign file. The two capture jobs generated equivalent fixture files with distinct Clan Book metadata. After seven additional Core ticks the replay hash still matched across both looks and tiers. With the supplied save, future runs can share the exact same file.
+
+[Desktop RTS and close-up](qa/fjord-atmosphere-348/desktop.webp) · [Mobile RTS and close-up](qa/fjord-atmosphere-348/mobile.webp) · [Golden hour after orbit and pan](qa/fjord-atmosphere-348/golden-orbit.webp)
+
+Play the same settlement through **Load game → Import campaign → Continue campaign**. The chosen study layers come from the address when the scene starts. The production build opened this file through that menu and reached Summer with all 10 residents. [Seed-17 campaign](qa/fjord-atmosphere-348/seed-17.json)
+
+Standard used 1280 × 800. Low used a 430 × 840 emulated mobile viewport. Every capture retained 110 scene materials and 102 allocated renderer textures. Draw calls include the existing shadow pass. Frame and shadow columns show the median CPU timing. Each GPU query yielded a single software-renderer sample. The startup runs sampled the game's playable handoff separately. Shared host load, browser cache and heap collection vary across these short runs, so hardware GPU time and phone FPS remain unmeasured.
+
+| Quality and look | Style | Draw calls | Frame CPU ms | Shadow CPU ms | GPU ms | JS heap MiB | Playable s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standard golden | Current | 306 | 16.9 | 2.5 | 1120.9 | 170.9 | 28.1 |
+| Standard golden | Candidate | 304 | 17.6 | 2.4 | 1379.9 | 171.1 | 20.1 |
+| Standard blue | Current | 306 | 17.6 | 2.2 | 1343.6 | 170.8 | 13.4 |
+| Standard blue | Candidate | 306 | 21.2 | 2.9 | 1420.0 | 186.7 | 14.1 |
+| Low golden | Current | 238 | 21.9 | 2.3 | 1319.9 | 169.9 | 25.8 |
+| Low golden | Candidate | 244 | 13.3 | 1.8 | 532.4 | 169.5 | 20.0 |
+| Low blue | Current | 238 | 22.1 | 2.9 | 1025.5 | 170.2 | 13.1 |
+| Low blue | Candidate | 238 | 21.8 | 2.8 | 900.2 | 169.7 | 18.7 |
+
+[Raw desktop results](qa/fjord-atmosphere-348/desktop.json) · [Raw mobile results](qa/fjord-atmosphere-348/mobile.json)
+
+With each layer enabled individually at Low golden hour, only the light treatment changed the draw count, from 238 to 244. The sun's changed bearing moves the shadow camera and changes which casters it sees. Palette, fog, dressing and water left the draw count at 238. The mobile framing omits the shoreline, so water colour is best judged in the desktop RTS pair. Dressing is subtle in this settlement and worth assessing separately in the close-up.
 
 **Owner decision** — adopt the candidate, revise a specific layer, or keep the current treatment. Judge the golden warmth and the blue-hour figure and roof contrast at RTS zoom first.
