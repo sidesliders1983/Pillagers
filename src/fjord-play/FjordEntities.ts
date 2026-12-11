@@ -16,6 +16,7 @@ import type { LivingWorldController, ExpeditionMotionTarget } from './LivingWorl
 import type { SelectionMarker } from '../play/SelectionPresentation';
 import { Box3, Camera, DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, Object3D, Raycaster, RingGeometry, SkinnedMesh, Vector2, Vector3 } from 'three';
 import { FjordModels } from './FjordModels';
+import { ChristmasLights } from './ChristmasLights';
 import type { CulturalMotion } from '../characters/CulturalMotion';
 import type { CulturalPresentationFrame } from './CulturalPresentation';
 import type { FjordEntity } from './FjordProjection';
@@ -74,6 +75,7 @@ export class FjordEntities {
         model: Object3D;
         season?: StructureSeasonTint;
         homeLight?: HomeLighting;
+        house?: Object3D;
         localBounds?: Box3;
         modelBounds?: Box3;
         boundsSignature?: string;
@@ -232,6 +234,7 @@ export class FjordEntities {
     }>();
     private homeDarkness = 0;
     private homeGround?: HomeGroundGlow;
+    private christmasLights?: ChristmasLights;
     constructor(private models: FjordModels, private decorateMaterials?: (root: Object3D) => void,
         private homeMasks?: ReadonlyMap<string, Texture>, private animateConstruction = true,
         private atmospherePalette = false, private timberPlanes = false) {
@@ -240,7 +243,30 @@ export class FjordEntities {
         if (darkness === this.homeDarkness) return;
         this.homeDarkness = darkness;
         this.homeGround?.setDarkness(darkness);
+        this.christmasLights?.setDarkness(darkness);
         for (const entry of this.entries.values()) entry.homeLight?.setDarkness(darkness);
+    }
+    setChristmasMode(enabled: boolean) {
+        if (enabled === !!this.christmasLights) return;
+        if (!enabled) {
+            this.christmasLights?.dispose();
+            this.christmasLights = undefined;
+            return;
+        }
+        this.christmasLights = new ChristmasLights();
+        this.christmasLights.setDarkness(this.homeDarkness);
+        this.root.add(this.christmasLights.root);
+        this.refreshChristmasLights();
+    }
+    private refreshChristmasLights() {
+        if (!this.christmasLights) return;
+        const houses = new Map<string, { anchor: Object3D; inhabited: boolean }>();
+        for (const [key, { house, model }] of this.entries) {
+            const facts = model.userData.canonical;
+            if (house && facts && model.visible && !this.construction.has(key))
+                houses.set(key, { anchor: house, inhabited: facts.inhabited === true });
+        }
+        this.christmasLights.sync(houses);
     }
     setHomeGround(world: WorldBlueprint, visible?: (x: number, z: number) => boolean) {
         if (!this.homeMasks) return;
@@ -266,10 +292,13 @@ export class FjordEntities {
         for (const transition of this.construction.inspect()) this.construction.finish(transition.key);
         this.construction.root.removeFromParent();
         this.constructionInitialized = false;
+        this.refreshChristmasLights();
     }
     inspectConstruction() { return this.construction.inspect(); }
     updateConstruction(delta: number) {
+        const before = this.construction.root.children.length;
         this.construction.update(delta);
+        if (this.construction.root.children.length !== before) this.refreshChristmasLights();
         if (!this.construction.root.children.length) this.construction.root.removeFromParent();
     }
     setSeason(progress: number | null) {
@@ -362,6 +391,7 @@ export class FjordEntities {
         for (const [key, entry] of this.entries)
             if (!wanted.has(key)) {
                 this.construction.finish(key);
+                this.christmasLights?.remove(key);
                 entry.homeLight?.dispose();
                 entry.season?.dispose();
                 const facts = entry.model.userData.canonical;
@@ -391,6 +421,7 @@ export class FjordEntities {
                     return;
                 }
                 this.construction.finish(entity.selectionKey);
+                this.christmasLights?.remove(entity.selectionKey);
                 construct = this.animateConstruction && this.constructionInitialized && entity.kind === 'building' &&
                     (!entry || entity.status.level! > (entry.model.userData.canonical?.level ?? -1));
                 if (entry && construct) transitionOld = entry;
@@ -405,13 +436,13 @@ export class FjordEntities {
                 if (this.atmospherePalette && entity.kind === 'building') season?.applyAtmospherePalette();
                 if (this.seasonAppearance) season?.setSnowAmount(this.seasonAppearance.snowAmount);
                 else season?.update(this.seasonProgress);
-                const house = entity.kind === 'building' ? model.getObjectByName(entity.asset) : undefined;
+                const part = entity.kind === 'building' ? model.getObjectByName(entity.asset) : undefined;
+                const house = part?.userData.placeholder ? undefined : part;
                 const mask = this.homeMasks?.get(entity.asset);
-                const homeLight = house && mask && !house.userData.placeholder
-                    ? new HomeLighting(house, mask) : undefined;
+                const homeLight = house && mask ? new HomeLighting(house, mask) : undefined;
                 homeLight?.setDarkness(this.homeDarkness);
                 this.decorateMaterials?.(model);
-                entry = { signature, model, season, homeLight };
+                entry = { signature, model, season, homeLight, house };
                 this.entries.set(entity.selectionKey, entry);
                 this.root.add(model);
             }
@@ -501,6 +532,7 @@ export class FjordEntities {
         }
         this.constructionInitialized = true;
         this.refreshHomeGround();
+        this.refreshChristmasLights();
     }
     bounds(key: string) {
         const entry = this.entries.get(key);
@@ -828,6 +860,7 @@ export class FjordEntities {
         this.disposed = true;
         this.construction.dispose();
         this.homeGround?.dispose();
+        this.christmasLights?.dispose();
         for (const { model } of this.entries.values())
             if (model.userData.canonical?.aboardShip && model.parent !== this.root) this.root.attach(model);
         for (const key of this.deaths.keys()) this.finishDeath(key);

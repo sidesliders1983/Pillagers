@@ -50,6 +50,8 @@ export function fjordHeaderHTML(feedbackURL?: string): string {
                         <label>Local effects<select id="fjord-effects"><option value="off"${defaultPresentationPreferences.effects === 'off' ? ' selected' : ''}>Off</option>
                             <option value="low"${defaultPresentationPreferences.effects === 'low' ? ' selected' : ''}>Low</option><option value="normal"${defaultPresentationPreferences.effects === 'normal' ? ' selected' : ''}>Normal</option></select></label>
                         <small>Snow, rain and fire particles. Visual quality only; burning still uses fuel. Reduced motion disables particles.</small>
+                        <label class="check"><input id="fjord-christmas" type="checkbox" aria-describedby="fjord-christmas-description"> Christmas mode</label>
+                        <small id="fjord-christmas-description">Hang coloured lights on homes. They light up with the windows.</small>
                         <h3>Sound</h3><div id="fjord-audio-setting"></div>
                         <h3>Display</h3><span id="screen-awake-slot"></span>
                         <button type="button" data-menu-back>Back</button>

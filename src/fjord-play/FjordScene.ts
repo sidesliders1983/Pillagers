@@ -143,6 +143,15 @@ export function createFjordScene(options: {
     const bindings = new AbortController();
     let assets: AssetManager | undefined, models: FjordModels | undefined;
     let layer: FjordEntities | undefined, world: Awaited<ReturnType<typeof createWorld>> | undefined;
+    const christmasSetting = document.querySelector<HTMLInputElement>('#fjord-christmas')!;
+    const christmasPreference = 'fjordside.christmas-mode.v1';
+    try { christmasSetting.checked = localStorage.getItem(christmasPreference) === 'true'; }
+    catch { /* The checkbox still works with storage disabled. */ }
+    christmasSetting.addEventListener('change', () => {
+        layer?.setChristmasMode(christmasSetting.checked);
+        try { localStorage.setItem(christmasPreference, String(christmasSetting.checked)); }
+        catch { /* The current session keeps the selected mode. */ }
+    }, { signal: bindings.signal });
     let discoveryFog: DiscoveryFog | undefined;
     let wildlife: WildlifeLayer | undefined;
     let knownTerrain: DiscoveryView | undefined;
@@ -648,6 +657,7 @@ export function createFjordScene(options: {
         layer = new FjordEntities(models, decorateMaterials, warmHomes ? assets.homeLightMaps : undefined,
             true, studyPalette, materialStudy?.families.has('timber'));
         scene.add(layer.root);
+        layer.setChristmasMode(christmasSetting.checked);
 
         await rebuildWorld();
         if (inactive() || shared.transferring) return;
