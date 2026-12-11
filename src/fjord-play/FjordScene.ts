@@ -45,6 +45,7 @@ import { modelTextureLabel } from '../config/GamePackageTextures';
 import { fjordTerrain, fjordSnowLine } from '../config/FjordTerrain';
 import { fjordPresentation } from '../config/FjordPresentation';
 import { fjordLighting } from '../config/FjordLighting';
+import { fjordAtmosphereStudy, studySolarProgress } from '../config/FjordAtmosphereStudy';
 import { resolvePresentationQuality, type PresentationQuality } from '../config/PresentationQuality';
 import { Color, Vector2, Vector3, Plane, Raycaster, RingGeometry, MeshBasicMaterial, DoubleSide, Clock, PerspectiveCamera, Scene, Mesh, Texture } from 'three';
 import { AssetManager, type AssetKey } from '../core/AssetManager';
@@ -104,6 +105,11 @@ export function createFjordScene(options: {
     const session = shared.session, campaign = shared.fjord;
     const selectionLabels = labels.selection, productionLabels = labels.production;
     const query = new URLSearchParams(location.search);
+    const lightingStudy = fjordAtmosphereStudy(query);
+    const studyPalette = lightingStudy?.layers.has('palette');
+    if (lightingStudy) canvas.dataset.atmosphereStudy = JSON.stringify({
+        look: lightingStudy.look, layers: [...lightingStudy.layers],
+    });
     const soundSelection = selectFjordSoundPack(location.search);
     const proofAudio = soundSelection.mode === 'proof';
     const settlementAudio = !proofAudio;
@@ -446,6 +452,7 @@ export function createFjordScene(options: {
             host.built();
             const next = await createWorld(assets!, {
                 mode: 'generated', blueprint, discovery, atmosphere,
+                atmosphereWater: lightingStudy?.layers.has('water'),
                 settlement: 'canonical', groundStyle: campaignIslandPlan(blueprint) ? fjordTerrain.style : undefined, quality: document.querySelector<HTMLSelectElement>('#fjord-quality')!.value as 'low' | 'standard',
                 anisotropy: renderer.capabilities.getMaxAnisotropy(),
                 initialGroundWeights: () => {
@@ -550,7 +557,7 @@ export function createFjordScene(options: {
             scene.add(campfireEffect.root);
             layer!.setCampfireHeat(campfireEffect.inspect().heat);
             const summitLine = campaignIslandPlan(blueprint) ? fjordSnowLine(blueprint) : null;
-            weatherTint = new SeasonTint(next.root, next.terrain, summitLine);
+            weatherTint = new SeasonTint(next.root, next.terrain, summitLine, studyPalette);
             atmosphere?.bind(next.root);
             canvas.dataset.terrainStyle = JSON.stringify({
                 style: summitLine !== null ? fjordTerrain.style : 'native',
@@ -559,7 +566,8 @@ export function createFjordScene(options: {
             weatherSignature = "";
             scene.add(next.root);
             layer!.setHomeGround(blueprint);
-            dressing = new SettlementDressingLayer(assets!, blueprint, next.quality, decorateMaterials);
+            dressing = new SettlementDressingLayer(assets!, blueprint, next.quality, decorateMaterials,
+                lightingStudy?.layers.has('dressing'));
             scene.add(dressing.root);
             cleared.clear();
             motion = new LivingWorldController(campaign.blueprint, discovery ?
@@ -576,7 +584,7 @@ export function createFjordScene(options: {
             lighting?.dispose();
             lighting = new WorldLighting(scene, renderer, assets!, firePosition, next.center,
                 document.querySelector<HTMLSelectElement>('#fjord-quality')!.value as 'low' | 'standard',
-                fjordPresentation.lighting);
+                fjordPresentation.lighting, lightingStudy);
             lightSignature = '';
             seasonYear = undefined;
             seasonAppearance = new SeasonAppearanceTransition();
@@ -635,7 +643,8 @@ export function createFjordScene(options: {
                 diagnostics?.span(sample.mode === 'synchronous' ? 'modelCpu' : 'modelWall', sample.durationMs);
             }, { enabled: () => !!host.loading?.diagnosticRun || !!diagnostics?.enabled }) : undefined;
         models = new FjordModels(assets, preparation, decorateMaterials, humans, textureQuality);
-        layer = new FjordEntities(models, decorateMaterials, warmHomes ? assets.homeLightMaps : undefined);
+        layer = new FjordEntities(models, decorateMaterials, warmHomes ? assets.homeLightMaps : undefined,
+            true, studyPalette);
         scene.add(layer.root);
 
         await rebuildWorld();
@@ -720,7 +729,8 @@ export function createFjordScene(options: {
                     }
                     if (lightChanged) {
                         lighting!.setSeason(view.calendar.visualProgress, view.weatherVisual.lighting,
-                            northernLight ? view.calendar.progress : undefined, northernLight ? transition : 0);
+                            northernLight ? studySolarProgress(lightingStudy, view.calendar.progress) : undefined,
+                            northernLight ? transition : 0);
                         lightSignature = nextLight;
                     }
                     syncHdr();

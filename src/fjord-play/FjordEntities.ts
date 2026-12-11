@@ -233,7 +233,8 @@ export class FjordEntities {
     private homeDarkness = 0;
     private homeGround?: HomeGroundGlow;
     constructor(private models: FjordModels, private decorateMaterials?: (root: Object3D) => void,
-        private homeMasks?: ReadonlyMap<string, Texture>, private animateConstruction = true) {
+        private homeMasks?: ReadonlyMap<string, Texture>, private animateConstruction = true,
+        private atmospherePalette = false) {
     }
     setHomeDarkness(darkness: number) {
         if (darkness === this.homeDarkness) return;
@@ -400,6 +401,7 @@ export class FjordEntities {
                 }
                 const season = entity.kind === 'building' || entity.kind === 'household' || entity.kind === 'campfire'
                     ? new StructureSeasonTint(model) : undefined;
+                if (this.atmospherePalette && entity.kind === 'building') season?.applyAtmospherePalette();
                 if (this.seasonAppearance) season?.setSnowAmount(this.seasonAppearance.snowAmount);
                 else season?.update(this.seasonProgress);
                 const house = entity.kind === 'building' ? model.getObjectByName(entity.asset) : undefined;

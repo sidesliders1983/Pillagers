@@ -2,6 +2,14 @@ import { Color, Group, Mesh, MeshStandardMaterial } from 'three';
 import { seasonBlend, seasonPresets } from '../config/timeVisualization';
 import { fjordTerrain } from '../config/FjordTerrain';
 import type { SeasonAppearance } from './SeasonAppearanceTransition';
+import { fjordStudyPalette } from '../config/FjordAtmosphereStudy';
+
+const studyTerrainTints: Readonly<Record<string, number>> = {
+    Ground037: fjordStudyPalette.grass,
+    Ground054: fjordStudyPalette.soil,
+    grass_path_2: fjordStudyPalette.soil,
+    mossy_rock: fjordStudyPalette.stone,
+};
 
 /** Only material uniforms change during the cycle; geometry and instancing stay intact. */
 export class SeasonTint {
@@ -17,7 +25,9 @@ export class SeasonTint {
     private snow = new Map<MeshStandardMaterial, { value: number }>();
     private snowTone = new Color('#edf2f3');
 
-    constructor(root: Group, terrain: Mesh, private summitLine: number | null = null) {
+    constructor(root: Group, terrain: Mesh, private summitLine: number | null = null,
+        private atmospherePalette = false) {
+        if (atmospherePalette) this.snowTone.setHex(fjordStudyPalette.snow);
         // Generated terrain has child sand, rock and path layers. Tint their existing materials too.
         terrain.traverse(node => {
             if (!(node instanceof Mesh)) return;
@@ -140,8 +150,14 @@ export class SeasonTint {
         for (const [ground, base] of this.grounds) {
             ground.color.copy(base);
             if (this.summitLine === null || ground.name !== 'mossy_rock') ground.color.multiply(appearance.ground);
+            if (this.atmospherePalette && studyTerrainTints[ground.name] !== undefined)
+                ground.color.multiply(this.next.setHex(studyTerrainTints[ground.name]));
         }
-        for (const [material, base] of this.materials) material.color.copy(base).multiply(appearance.foliage);
+        if (this.atmospherePalette) this.tint.setHex(fjordStudyPalette.foliage);
+        for (const [material, base] of this.materials) {
+            material.color.copy(base).multiply(appearance.foliage);
+            if (this.atmospherePalette) material.color.multiply(this.tint);
+        }
     }
 
     /** Apply a canonical weather severity without inventing a seasonal clock. */

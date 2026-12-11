@@ -1,5 +1,6 @@
 import { Color, Mesh, MeshStandardMaterial, Object3D } from 'three';
 import { seasonBlend } from '../config/timeVisualization';
+import { fjordStudyPalette } from '../config/FjordAtmosphereStudy';
 
 /** Instance-owned seasonal snow on static, authored structures; source assets stay untouched. */
 export class StructureSeasonTint {
@@ -62,6 +63,17 @@ export class StructureSeasonTint {
     setSnowMultiplier(value: number) {
         this.snowMultiplier = Math.max(0, Math.min(1, value));
         this.amount.value = this.seasonalAmount * this.snowMultiplier;
+    }
+    /** The style study owns only these instance copies, including glTFs with a shared atlas. */
+    applyAtmospherePalette() {
+        const tint = new Color();
+        for (const [source, material] of this.materials) {
+            const name = source.name.toLowerCase();
+            const token = /roof|shingle/.test(name) ? fjordStudyPalette.roof :
+                /stone|rock/.test(name) ? fjordStudyPalette.stone : fjordStudyPalette.timber;
+            material.color.copy(source.color).multiply(tint.setHex(token));
+        }
+        this.snowTone.setHex(fjordStudyPalette.snow);
     }
     setSnowAmount(value: number) {
         this.seasonalAmount = Math.max(0, Math.min(.65, value));

@@ -27,6 +27,7 @@ import { tentBuildingPlot, clearBuildingPlotNature, BuildingPlot } from './Build
 
 export interface WorldSelection {
     atmosphere?: DirectionalAtmosphere;
+    atmosphereWater?: boolean;
     groundStyle?: 'iceland-v1';
     discovery?: DiscoveryView;
     preparation?: <T>(stage: string, operation: () => T | Promise<T>) => Promise<T>;
@@ -155,7 +156,8 @@ export async function createWorld(assets: AssetManager, selection: WorldSelectio
                     scale:1,halfWidth:.75,halfDepth:2,support:'marine'});
             }
             const mooring = attachments.find(item => item.key === 'boat')!;
-            water = new FjordsideWater(blueprint.waterLevel, mooring, selection.quality, selection.atmosphere);
+            water = new FjordsideWater(blueprint.waterLevel, mooring, selection.quality, selection.atmosphere,
+                selection.atmosphereWater);
             if (selection.atmosphere) {
                 const bounds = blueprint.terrain.bounds, pad = unifiedSunlight.coastalReceiverPadding;
                 water.mesh.userData.shadowReceiverBounds = new Box3(

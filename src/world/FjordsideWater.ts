@@ -14,9 +14,10 @@ export class FjordsideWater {
     private readonly solarColor = new Color();
     private time = 0;
     private unified?: UnifiedWaterLighting;
+    private studyBase?: { deep: Color; shallow: Color };
 
     constructor(level: number, center: { x: number; z: number }, quality: 'standard' | 'low',
-        atmosphere?: DirectionalAtmosphere) {
+        atmosphere?: DirectionalAtmosphere, atmosphereWater = false) {
         this.surface = new ReferenceWater({
             size: 80, extent: 2000, level,
             quality: presentationProfiles[quality].waterQuality,
@@ -25,6 +26,9 @@ export class FjordsideWater {
         this.mesh.position.set(center.x, level, center.z);
         // Stock fog joins the sparse horizon to the existing atmosphere without changing the waves.
         const material = this.mesh.material;
+        if (atmosphereWater) this.studyBase = {
+            deep: material.uniforms.uDeepColor.value.clone(), shallow: material.uniforms.uShallowColor.value.clone(),
+        };
         material.fog = true;
         Object.assign(material.uniforms, UniformsUtils.clone(UniformsLib.fog));
         material.vertexShader = '#include <fog_pars_vertex>\n' + material.vertexShader;
@@ -51,6 +55,10 @@ export class FjordsideWater {
         this.time = time;
         this.surface.update(time, camera);
         if (lighting) {
+            if (this.studyBase) {
+                const { uDeepColor, uShallowColor } = this.mesh.material.uniforms;
+                lighting.applyAtmosphereWater(uDeepColor.value, uShallowColor.value, this.studyBase.deep, this.studyBase.shallow);
+            }
             // Copy the shared, smoothly presented sun into existing uniforms without frame allocations.
             if (!lighting.copySeasonalSolarLight(this.sunDirection, this.solarColor)) {
                 this.sunDirection.copy(lighting.directional.position).sub(lighting.directional.target.position);
