@@ -1,0 +1,48 @@
+name: Transfer FjordSide alpha 100 to Sites
+on:
+  push:
+    branches: [codex/fjordside-site-transfer-349-default-48757719493]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify the original preview artifact and split it for the 32 MiB file transfer limit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/sidesliders1983/Pillagers/actions/artifacts/16507317901/zip > original.zip
+          echo '1e475c266c858a53e6dc60839a3c3443201a8e8779d7e1898ac30d6efff0ce06  original.zip' | sha256sum --check
+          split --bytes=28311552 --numeric-suffixes=0 --suffix-length=2 original.zip part-
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fjordside-alpha-100-1-sites-part-00
+          path: part-00
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fjordside-alpha-100-1-sites-part-01
+          path: part-01
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fjordside-alpha-100-1-sites-part-02
+          path: part-02
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fjordside-alpha-100-1-sites-part-03
+          path: part-03
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
