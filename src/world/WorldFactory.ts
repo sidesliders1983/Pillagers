@@ -1,7 +1,7 @@
 import { discoveryAt, type DiscoveryView } from '../simulation/ClanDiscovery';
 import { presentationProfiles } from '../config/PresentationQuality';
 import { campaignIslandPlan } from '../fjord-play/CampaignIsland';
-import { Box3, Camera, Group, InstancedMesh, Mesh, Vector3 } from 'three';
+import { Box3, Camera, Group, InstancedMesh, Matrix4, Mesh, Vector3 } from 'three';
 import type { DirectionalAtmosphere } from './DirectionalAtmosphere';
 import { unifiedSunlight } from '../config/UnifiedSunlight';
 import type { AssetManager } from '../core/AssetManager';
@@ -277,6 +277,28 @@ export async function createWorld(assets: AssetManager, selection: WorldSelectio
                     }
                 });
                 return [...trees.values()];
+            },
+            standingTreeBounds(trees: readonly { key: string; x: number; z: number }[]) {
+                const bounds = new Map<string, Box3>();
+                if (!nature || !trees.length) return bounds;
+                nature.updateWorldMatrix(true, true);
+                const instance = new Matrix4(), worldMatrix = new Matrix4(), box = new Box3();
+                for (const mesh of nature.children) {
+                    if (!(mesh instanceof InstancedMesh) || !mesh.count || !mesh.name.includes('conifer')) continue;
+                    const anchors = mesh.userData.sourceAnchors as readonly { x: number; z: number }[];
+                    for (const tree of trees) {
+                        if (!tree.key.startsWith(mesh.name + '@')) continue;
+                        const index = anchors.findIndex(p => Math.hypot(p.x - tree.x, p.z - tree.z) < .001);
+                        if (index < 0 || index >= mesh.count) continue;
+                        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+                        mesh.getMatrixAt(index, instance);
+                        worldMatrix.multiplyMatrices(mesh.matrixWorld, instance);
+                        box.copy(mesh.geometry.boundingBox!).applyMatrix4(worldMatrix);
+                        const total = bounds.get(tree.key) ?? new Box3();
+                        bounds.set(tree.key, total.union(box));
+                    }
+                }
+                return bounds;
             },
             clearPlot: (plot: BuildingPlot) => {
                 clearedPlots.set([plot.x, plot.z, plot.halfWidth, plot.halfDepth].join(','), { ...plot });

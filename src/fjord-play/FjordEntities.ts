@@ -16,7 +16,7 @@ import type { LivingWorldController, ExpeditionMotionTarget } from './LivingWorl
 import type { SelectionMarker } from '../play/SelectionPresentation';
 import { Box3, Camera, DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, Object3D, Raycaster, RingGeometry, SkinnedMesh, Vector2, Vector3 } from 'three';
 import { FjordModels } from './FjordModels';
-import { ChristmasLights } from './ChristmasLights';
+import { ChristmasLights, type ChristmasStructure } from './ChristmasLights';
 import type { CulturalMotion } from '../characters/CulturalMotion';
 import type { CulturalPresentationFrame } from './CulturalPresentation';
 import type { FjordEntity } from './FjordProjection';
@@ -235,6 +235,7 @@ export class FjordEntities {
     private homeDarkness = 0;
     private homeGround?: HomeGroundGlow;
     private christmasLights?: ChristmasLights;
+    private christmasHearth?: ChristmasStructure;
     constructor(private models: FjordModels, private decorateMaterials?: (root: Object3D) => void,
         private homeMasks?: ReadonlyMap<string, Texture>, private animateConstruction = true,
         private atmospherePalette = false, private timberPlanes = false) {
@@ -251,6 +252,7 @@ export class FjordEntities {
         if (!enabled) {
             this.christmasLights?.dispose();
             this.christmasLights = undefined;
+            this.christmasHearth = undefined;
             return;
         }
         this.christmasLights = new ChristmasLights();
@@ -258,15 +260,24 @@ export class FjordEntities {
         this.root.add(this.christmasLights.root);
         this.refreshChristmasLights();
     }
+    setChristmasScenery(hearth: ChristmasStructure | undefined, trees: ReadonlyMap<string, Box3>) {
+        if (!this.christmasLights) return;
+        if (hearth?.anchor !== this.christmasHearth?.anchor) {
+            this.christmasHearth = hearth;
+            this.refreshChristmasLights();
+        }
+        this.christmasLights.syncTrees(trees);
+    }
     private refreshChristmasLights() {
         if (!this.christmasLights) return;
-        const houses = new Map<string, { anchor: Object3D; inhabited: boolean }>();
+        const structures = new Map<string, ChristmasStructure>();
+        if (this.christmasHearth) structures.set('community-hearth', this.christmasHearth);
         for (const [key, { house, model }] of this.entries) {
             const facts = model.userData.canonical;
             if (house && facts && model.visible && !this.construction.has(key))
-                houses.set(key, { anchor: house, inhabited: facts.inhabited === true });
+                structures.set(key, { anchor: house, lit: facts.inhabited === true });
         }
-        this.christmasLights.sync(houses);
+        this.christmasLights.sync(structures);
     }
     setHomeGround(world: WorldBlueprint, visible?: (x: number, z: number) => boolean) {
         if (!this.homeMasks) return;

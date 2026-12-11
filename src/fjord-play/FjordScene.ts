@@ -59,6 +59,7 @@ import { RTSCameraController } from '../camera/RTSCameraController';
 import { inspectCampfire, inspectSpatialExpeditions, inspectTerritory } from '../simulation/SimulationCore';
 import { FjordModels } from './FjordModels';
 import { FjordEntities } from './FjordEntities';
+import { christmasTreeCandidates } from './ChristmasLights';
 import { fjordGroundWeights } from './FjordGround';
 import { dressingHomes } from './SettlementDressing';
 import { SettlementDressingLayer } from './SettlementDressingLayer';
@@ -149,6 +150,7 @@ export function createFjordScene(options: {
     catch { /* The checkbox still works with storage disabled. */ }
     christmasSetting.addEventListener('change', () => {
         layer?.setChristmasMode(christmasSetting.checked);
+        refreshChristmasScenery();
         try { localStorage.setItem(christmasPreference, String(christmasSetting.checked)); }
         catch { /* The current session keeps the selected mode. */ }
     }, { signal: bindings.signal });
@@ -190,6 +192,13 @@ export function createFjordScene(options: {
     let palisadePreview: PalisadePreview | undefined;
     const palisades = new PalisadeLayer(import.meta.env.BASE_URL, decorateMaterials);
     const communityHearthLayer = new CommunityHearthLayer(import.meta.env.BASE_URL, decorateMaterials);
+    function refreshChristmasScenery(trees?: ReturnType<NonNullable<typeof world>['standingTrees']>,
+        center?: { x: number; z: number }) {
+        if (!christmasSetting.checked || !layer || !world) return;
+        layer.setChristmasScenery(communityHearthLayer.christmasStructure,
+            world.standingTreeBounds(christmasTreeCandidates(trees ?? world.standingTrees(),
+                center ?? campaign.readProjection().campfire.transform)));
+    }
     const merchantBoatLayer = new MerchantBoatLayer(import.meta.env.BASE_URL, decorateMaterials);
     let merchantBerth: MerchantBoatBerth | null = null;
     let merchantBerthWorld: typeof campaign.blueprint | undefined;
@@ -519,6 +528,7 @@ export function createFjordScene(options: {
             dressing?.dispose();
             campfireEffect?.dispose();
             precipitationEffect?.dispose();
+            layer!.setChristmasScenery(undefined, new Map());
             world?.dispose();
             world = next;
             if (nextWildlife) {
@@ -912,6 +922,7 @@ export function createFjordScene(options: {
                         ? await host.loading.measure('standing-tree-targets', () => world!.standingTrees())
                         : world!.standingTrees();
                     if (!current()) return;
+                    if (christmasSetting.checked) refreshChristmasScenery(trees, view.campfire.transform);
                     motion!.setStandingTrees(trees);
                     layer!.configureMotion(motion!);
                     layer!.advance(motion!, 0, false);

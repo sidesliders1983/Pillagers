@@ -7,6 +7,7 @@ import { StructureSeasonTint } from '../world/StructureSeasonTint';
 import type { WorldBlueprint } from '../world-generation/WorldBlueprint';
 import type { projectFjordSettlement } from './FjordProjection';
 import { communityHearthAssets } from './CommunityHearthAssets';
+import type { ChristmasStructure } from './ChristmasLights';
 
 type Site = NonNullable<ReturnType<typeof projectFjordSettlement>['communityHearthSite']>;
 
@@ -40,6 +41,7 @@ export class CommunityHearthLayer {
     private signature = '';
     private generation = 0;
     private season?: StructureSeasonTint;
+    private model?: Object3D;
     private footing?: Object3D;
     private disposed = false;
     private snow = 0;
@@ -85,6 +87,7 @@ export class CommunityHearthLayer {
         this.season = undefined;
         if (this.footing) release(this.footing);
         this.footing = undefined;
+        this.model = undefined;
         this.root.clear();
         this.bounds = undefined;
         this.transform = undefined;
@@ -109,6 +112,7 @@ export class CommunityHearthLayer {
         model.scale.setScalar(site.transform.scale);
         this.transform = { ...site.transform };
         this.footing = this.createFooting(site);
+        this.model = model;
         this.root.add(model, this.footing);
         this.season = new StructureSeasonTint(this.root);
         this.season.setSnowAmount(this.snow);
@@ -149,6 +153,10 @@ export class CommunityHearthLayer {
         return ray.intersectObject(this.root, true).length > 0;
     }
     get obstacleBounds() { return this.bounds?.clone(); }
+    get christmasStructure(): ChristmasStructure | undefined {
+        if (!this.model) return;
+        return { anchor: this.model, lit: true, layout: this.tier === 1 ? 'gathering-shelter' : 'clan-hall' };
+    }
     inspect() { return { state: this.status, tier: this.tier, bounds: this.bounds?.clone(),
         transform: this.transform ? { ...this.transform } : undefined, footingCount: this.footingCount }; }
     dispose() {
