@@ -2,9 +2,11 @@
 
 [Owner review on PR #349](https://github.com/sidesliders1983/Pillagers/pull/349#pullrequestreview-6294228925) asked to compare the existing lighting study with a distinct material treatment. [The first atmosphere evidence](FJORDSIDE-ATMOSPHERE-STUDY-348.md) remains available.
 
+After the owner approved the material treatment, `/fjord-play` uses it together with the atmosphere layers. The sun follows the existing calendar and the late-day treatment blends in with solar elevation. Add `?atmosphereMaterials=off` to compare with the new lighting alone or `?atmosphereStudy=off` to return to the original presentation. The fixed comparison links below keep their original meaning.
+
 ## Compare in game
 
-Use the draft branch and open `/fjord-play` with `atmosphereStudy=day`, `golden` or `blue`. Load the [same seed-17 save](qa/fjord-atmosphere-348/seed-17.json) through **Load game → Import campaign → Continue campaign**. The looks have three matched variants.
+Open `/fjord-play` with `atmosphereStudy=day`, `golden` or `blue`. Load the [same seed-17 save](qa/fjord-atmosphere-348/seed-17.json) through **Load game → Import campaign → Continue campaign**. The looks have three matched variants.
 
 | Variant | Additional URL options |
 | --- | --- |

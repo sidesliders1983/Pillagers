@@ -13,9 +13,14 @@ export interface FjordAtmosphereStudy {
     readonly layers: ReadonlySet<AtmosphereLayer>;
 }
 
-/** URL-only review settings. No flags are stored in the campaign or player preferences. */
+/** Ordinary play follows the calendar. Explicit comparison URLs retain their original meaning. */
+function usesApprovedStyle(query: URLSearchParams) {
+    return !query.has('atmosphereStudy') && !query.has('atmosphereLayers') &&
+        !query.has('lighting') && !query.has('sunlight');
+}
+
 export function fjordAtmosphereStudy(query: URLSearchParams): FjordAtmosphereStudy | undefined {
-    const look = query.get('atmosphereStudy');
+    const look = query.get('atmosphereStudy') ?? (usesApprovedStyle(query) ? 'auto' : null);
     if (look !== 'auto' && look !== 'golden' && look !== 'blue' && look !== 'day') return;
     const raw = query.get('atmosphereLayers');
     const selected = raw === null ? layers : raw.split(',');
@@ -23,7 +28,7 @@ export function fjordAtmosphereStudy(query: URLSearchParams): FjordAtmosphereStu
 }
 
 export function fjordMaterialStudy(query: URLSearchParams): FjordMaterialStudy | undefined {
-    const selection = query.get('atmosphereMaterials');
+    const selection = query.get('atmosphereMaterials') ?? (usesApprovedStyle(query) ? 'planes' : null);
     if (selection === 'native') return { nativeTerrain: true, families: new Set() };
     const families = materialFamilies.filter(family => selection === 'planes' || selection === family);
     if (families.length) return { nativeTerrain: false, families: new Set(families) };

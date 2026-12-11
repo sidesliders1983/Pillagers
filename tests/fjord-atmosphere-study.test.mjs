@@ -32,7 +32,26 @@ function lightFixture(look, layers) {
     return { lighting, renderer, scene, inspect };
 }
 
-test('the atmosphere study is opt-in and its fixed visual samples use the existing sun bearing', () => {
+test('ordinary play uses the approved materials and follows the calendar', () => {
+    for (const search of ['', 'debugPerf=1', 'atmosphereMaterials=off']) {
+        const query = new URLSearchParams(search);
+        const settings = fjordAtmosphereStudy(query);
+        assert.equal(settings.look, 'auto');
+        assert.deepEqual([...settings.layers], ['light', 'palette', 'fog', 'dressing', 'water']);
+        assert.equal(studySolarProgress(settings, .36), .36);
+    }
+    assert.deepEqual(fjordMaterialStudy(new URLSearchParams()),
+        fjordMaterialStudy(new URLSearchParams('atmosphereMaterials=planes')));
+    for (const search of ['atmosphereStudy=off', 'lighting=baseline', 'sunlight=northern-v1']) {
+        const query = new URLSearchParams(search);
+        assert.equal(fjordAtmosphereStudy(query), undefined);
+        assert.equal(fjordMaterialStudy(query), undefined);
+    }
+    assert.equal(fjordMaterialStudy(new URLSearchParams('atmosphereStudy=day')), undefined);
+    assert.equal(fjordMaterialStudy(new URLSearchParams('atmosphereMaterials=off')), undefined);
+});
+
+test('fixed comparison samples use the existing sun bearing before the selected lighting layer', () => {
     assert.equal(fjordAtmosphereStudy(new URLSearchParams('atmosphereLayers=light')), undefined);
     assert.equal(fjordAtmosphereStudy(new URLSearchParams('atmosphereStudy=typo')), undefined);
     assert.deepEqual([...study('golden', 'water,typo,palette,water').layers], ['palette', 'water']);
@@ -46,15 +65,37 @@ test('the atmosphere study is opt-in and its fixed visual samples use the existi
 
 test('neutral daylight retains native sun, fog, exposure and atmosphere consumers', () => {
     const baseline = lightFixture('day', 'none'), candidate = lightFixture('day', 'light,fog,water');
+    const automatic = lightFixture('auto', 'light,fog,water');
     try {
+        automatic.lighting.setSeason(.5, undefined, .5);
         assert.deepEqual(candidate.inspect(), baseline.inspect());
+        assert.deepEqual(automatic.inspect(), baseline.inspect());
         const direction = new Vector3(), color = new Color();
         const expected = new Vector3(), expectedColor = new Color();
         assert.equal(candidate.lighting.copySeasonalSun(direction, color),
             baseline.lighting.copySeasonalSun(expected, expectedColor));
         assert.deepEqual(direction, expected);
         assert.deepEqual(color, expectedColor);
-    } finally { baseline.lighting.dispose(); candidate.lighting.dispose(); }
+        assert.equal(automatic.lighting.copySeasonalSun(direction, color),
+            baseline.lighting.copySeasonalSun(expected, expectedColor));
+        assert.deepEqual(direction, expected);
+        assert.deepEqual(color, expectedColor);
+    } finally { baseline.lighting.dispose(); candidate.lighting.dispose(); automatic.lighting.dispose(); }
+});
+
+test('calendar-driven lighting reaches both reviewed evening looks', () => {
+    const automatic = lightFixture('auto', 'light,palette,fog,dressing,water');
+    try {
+        for (const look of ['golden', 'blue']) {
+            const fixed = lightFixture(look, 'light,palette,fog,dressing,water');
+            try {
+                const progress = studySolarProgress(study(look, 'none'), .5);
+                automatic.lighting.setSeason(.5, undefined, progress);
+                assert.deepEqual(automatic.inspect(), fixed.inspect());
+                assert.equal(automatic.lighting.darkness, fixed.lighting.darkness);
+            } finally { fixed.lighting.dispose(); }
+        }
+    } finally { automatic.lighting.dispose(); }
 });
 
 test('material study has independent native and family selections', () => {

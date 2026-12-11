@@ -50,7 +50,7 @@ export class WorldLighting {
     /** Unattenuated linear solar color and actual intensity for independent direct/ambient consumers. */
     copySeasonalSun(direction: Vector3, color: Color) {
         if (this.annualProgress === undefined) return undefined;
-        if (this.atmosphereStudy?.look !== 'day' && this.atmosphereStudy?.layers.has('light')) {
+        if (this.studyStrength > 0 && this.atmosphereStudy?.layers.has('light')) {
             direction.copy(this.lightDirection);
             color.copy(this.directional.color);
             return this.directional.intensity;
@@ -172,6 +172,7 @@ export class WorldLighting {
         const elevation = Math.asin(this.lightDirection.y) * 180 / Math.PI;
         const strength = this.studyStrength = study.look === 'auto' ?
             1 - MathUtils.smoothstep(elevation, 12, 31) : 1;
+        if (strength === 0) return;
         const blue = this.studyBlueWeight = 1 - MathUtils.smoothstep(elevation, -3, 10);
         const { golden, blue: evening } = fjordStudyLooks;
         const mix = (day: number, night: number) => MathUtils.lerp(day, night, blue);
