@@ -100,6 +100,8 @@ export class ConstructionTransitions {
     private scale = new Vector3();
     private identity = new Object3D().quaternion;
 
+    has(key: string) { return this.active.has(key); }
+
     /** Wall-clock visual feedback also completes while the campaign is paused. */
     update(delta: number) {
         for (const [key, transition] of this.active) {
