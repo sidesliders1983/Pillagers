@@ -41,13 +41,14 @@ export class GoldenHuman {
     equipRevision = 0;
     lastFitRetained = false;
 
-    constructor(input: CharacterDNA, profile?: HumanProfile, face?: FacialShapeV1, presentation?: Partial<CharacterPresentation>) {
+    constructor(input: CharacterDNA, profile?: HumanProfile, face?: FacialShapeV1, presentation?: Partial<CharacterPresentation>,
+        private view: 'studio' | 'world' = 'studio') {
         this.dna=parseCharacterDNA(input);
         this.profile=profile??universalHumanProfile(this.dna);
         this.face=parseFacialShape(face??founderFacialIdentity(this.dna.seed));
         this.selected=parseCharacterPresentation(presentation);
         this.shapeKey=JSON.stringify([this.dna,this.profile,this.face]);
-        this.figure=buildGoldenFigure(this.dna,this.profile,this.face,this.selected);
+        this.figure=this.buildFigure(this.dna,this.profile,this.face,this.selected);
         this.root.add(this.figure.root);
         this.root.userData.bodySource='fjordside-golden-bodyfit-v17';
         this.applyPresentation(this.selected);
@@ -90,8 +91,17 @@ export class GoldenHuman {
         this.replaceFigure(dna,visual,face,this.selected);
         this.shapeKey=key;return false;
     }
+    private buildFigure(dna:CharacterDNA,profile:HumanProfile,face:FacialShapeV1,p:CharacterPresentation){
+        const figure=buildGoldenFigure(dna,profile,face,p);
+        if(this.view==='world'){
+            // Match the fitted neck. The world shadow map cannot resolve small
+            // facial features consistently, but the head still casts onto the scene.
+            for(const mesh of figure.studyHead.parts)mesh.receiveShadow=false;
+        }
+        return figure;
+    }
     private replaceFigure(dna:CharacterDNA,profile:HumanProfile,face:FacialShapeV1,p:CharacterPresentation){
-        const next=buildGoldenFigure(dna,profile,face,p);
+        const next=this.buildFigure(dna,profile,face,p);
         const outfit=goldenLoadout(dna.age,dna.sex,p);
         try{dressGoldenFigure(next,outfit);}catch(error){next.dispose();throw error;}
         const old=this.figure;
