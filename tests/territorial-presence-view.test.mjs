@@ -106,6 +106,90 @@ function campaignPresenceFixture(landing = {}, mechanics = {}) {
     return { state, world, context, local };
 }
 
+test('Fjord Play uses idle gaps in saved resident routes for five-second conversations', () => {
+    const { GameplaySession } = load('../src/gameplay-lab/GameplaySession.ts');
+    const { SharedSettlement } = load('../src/play/SharedSettlement.ts');
+    const session = new GameplaySession(17);
+    session.loadJSON(core.serializeState(core.createCampaign(17,
+        { initialFood: 10000, foundingCoupleChanceBps: 10000 },
+        { fertilityChanceBps: 0, careerReviewWinters: 0 }, { enabled: false })));
+    const shared = new SharedSettlement(session, undefined, true, 'island-pool-v3');
+    const { fjord } = shared;
+    fjord.enableDiscovery();
+    fjord.enableTerritorialAwareness();
+    const motion = new LivingWorldController(fjord.blueprint);
+    const before = shared.persist();
+    const advance = seconds => {
+        for (let frame = 0; frame < Math.round(seconds * 10); frame++) motion.advance(.1, true, true);
+    };
+    const actor = key => motion.inspect().find(item => item.key === key);
+    let talk, view;
+    for (let tick = 0; tick < 40 && !talk; tick++) {
+        view = fjord.project();
+        motion.reconcile(view.entities, view.ground, [], view.campfire);
+        for (let frame = 0; frame < 5 && !talk; frame++) {
+            advance(.1);
+            talk = motion.inspect().find(item => item.state === 'Talk');
+        }
+        if (!talk) session.command({ type: 'AdvanceTicks', ticks: 1 });
+    }
+    assert.ok(talk, 'Two settled adults should meet on their saved outdoor positions');
+    const listen = actor(talk.partnerKey);
+    assert.equal(listen.state, 'Listen');
+    assert.equal(listen.partnerKey, talk.key);
+    assert.ok(Math.abs(talk.remainingTime - 5) < 1e-8);
+    assert.ok(view.entities.find(item => item.selectionKey === talk.key).status.presence);
+    const saved = session.saveJSON();
+    const control = SharedSettlement.restore(before, 'fjord');
+    control.session.command({ type: 'AdvanceTicks', ticks: session.snapshot().time.tick });
+    assert.equal(control.session.saveJSON(), saved, 'Presentation cannot affect the Core replay');
+    motion.advance(30, false, true);
+    motion.advance(30, true, false);
+    assert.deepEqual(actor(talk.key), talk);
+    for (let tick = 0; tick < 9; tick++) {
+        const entities = structuredClone(view.entities);
+        for (const entity of entities) {
+            if (entity.status.presence) entity.status.presence.updatedAt += tick + 1;
+        }
+        motion.reconcile(entities, view.ground, [], view.campfire);
+        advance(.5);
+    }
+    const turned = actor(talk.key);
+    const heading = Math.atan2(listen.x - talk.x, listen.z - talk.z);
+    assert.ok(Math.cos(turned.rotation - heading) > .999, 'Speakers face their partner');
+    assert.deepEqual([turned.x, turned.z], [talk.x, talk.z], 'The pose retains the confirmed position');
+    assert.ok(turned.remainingTime > .49 && turned.remainingTime < .51);
+    advance(.5);
+    assert.equal(actor(talk.key).partnerKey, null);
+    assert.ok(actor(talk.key).cooldown >= 2.99);
+    advance(4);
+    assert.notEqual(actor(talk.key).partnerKey, listen.key, 'The same pair must physically separate');
+    assert.equal(session.saveJSON(), saved);
+
+    const interruptible = new LivingWorldController(fjord.blueprint);
+    const pairEntities = view.entities.filter(item =>
+        item.kind !== 'persona' || item.selectionKey === talk.key || item.selectionKey === listen.key);
+    interruptible.reconcile(pairEntities, view.ground, [], view.campfire);
+    for (let frame = 0; frame < 60 && !interruptible.inspect().some(item => item.state === 'Talk'); frame++)
+        interruptible.advance(.1, true, true);
+    assert.equal(interruptible.inspect().find(item => item.key === talk.key).state, 'Talk');
+    const entities = structuredClone(pairEntities);
+    const interrupted = entities.find(item => item.selectionKey === talk.key);
+    const position = { x: talk.x - .3 * Math.sin(heading), z: talk.z - .3 * Math.cos(heading) };
+    Object.assign(interrupted.transform, position);
+    Object.assign(interrupted.status.presence, { position, moving: true, routeComplete: false,
+        route: [{ x: talk.x, z: talk.z }, position], updatedAt: interrupted.status.presence.updatedAt + 1 });
+    interruptible.reconcile(entities, view.ground, [], view.campfire);
+    const cleared = interruptible.inspect().find(item => item.key === listen.key);
+    assert.equal(cleared.partnerKey, null);
+    assert.equal(cleared.cancellationReason, 'resident-route-resumed');
+    assert.equal(cleared.state, 'Idle');
+    interruptible.advance(.5, true, true);
+    const moved = interruptible.inspect().find(item => item.key === talk.key);
+    assert.deepEqual({ x: moved.x, z: moved.z }, position, 'The next confirmed route still plays');
+    assert.equal(session.saveJSON(), saved);
+});
+
 
 test('Fjord projects saved resident positions after headless movement and exposes only reached route geometry', () => {
     let { state, world, context, local } = campaignPresenceFixture();

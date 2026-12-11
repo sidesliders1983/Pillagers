@@ -1,7 +1,7 @@
 import { projectEncounterCue, projectCombatDeaths, type FjordEncounterCue, type FjordCombatDeath } from './EncounterPresentation';
 import { equipmentFor, type PersonalEquipment } from '../simulation/Smithery';
 import { miningWorkerPosition } from '../simulation/Mining';
-import { inspectResidentPresence } from '../simulation/ResidentPresence';
+import { inspectResidentPresence, residentAtFortificationWork } from '../simulation/ResidentPresence';
 import type { CustodyRecord } from '../simulation/TransitCargo';
 import { communityHearthAccess, communityHearthOccupancy, communityHearthReservation,
     resolveCommunityHearthPlacement } from './CommunityHearthPlacement';
@@ -22,7 +22,7 @@ import { houseAssetFor, type HouseSize } from '../config/HousingAssets';
 import { projectFjordCalendar } from './FjordCalendar';
 import { seasonBlend } from '../config/timeVisualization';
 import type { CharacterDNA } from '../characters/CharacterDNA';
-import { inspectWork, inspectCattle, inspectWeather, landingSummary, personaAge, personaAway, isProvidingCare } from '../simulation/SimulationCore';
+import { inspectWork, inspectCattle, inspectWeather, inspectCampfire, landingSummary, personaAge, personaAway, isProvidingCare } from '../simulation/SimulationCore';
 import type { SimulationState } from '../simulation/SimulationCore';
 import type { EntityKind } from '../play/SettlementView';
 import type { Bounds2, Point2, WorldBlueprint } from '../world-generation/WorldBlueprint';
@@ -65,6 +65,7 @@ export interface FjordResidentPresence {
     home: Point2;
     rotation: number;
     moving: boolean;
+    routeComplete?: boolean;
     updatedAt: number;
     mode: 'local' | 'watch' | 'warn' | 'mobilise' | 'withdraw' | 'return';
     incidentId: string | null;
@@ -99,6 +100,7 @@ export interface FjordEntity {
         occupation?: string | null;
         equipment?: PersonalEquipment;
         workEligible?: boolean;
+        atPhysicalWork?: boolean;
         workHomeId?: string;
         stage?: string;
         species?: string;
@@ -112,6 +114,10 @@ export interface FjordEntity {
         sheltered?: boolean;
         overcrowding?: number;
         parentIds?: string[];
+        householdId?: string;
+        homeCenter?: Point2;
+        partnerId?: string | null;
+        campfireLit?: boolean;
         indoorReason?: 'young-child' | 'childcare' | 'awaiting-exterior' | null;
         grazingZone?: 'yard' | 'overflow' | 'exposed';
     };
@@ -130,6 +136,7 @@ function residentPresenceView(state: SimulationState, id: string): FjordResident
     route.push({ ...actor.position });
     return { position: { ...actor.position }, previousPosition: { ...actor.previousPosition }, route,
         home: { ...actor.home }, rotation: actor.rotation, moving: actor.moving, updatedAt: actor.updatedAt,
+        routeComplete: actor.travelled >= actor.distance,
         mode: actor.mode, incidentId: actor.incidentId, facing: actor.facing ? { ...actor.facing } : null,
         suspended: actor.ceremonyUntil !== null && actor.ceremonyUntil > state.time.winter * state.ticksPerWinter + state.time.tick,
         ...(actor.duty ? { duty: { ...actor.duty } } : {}) };
@@ -339,7 +346,8 @@ export function projectFjordSettlement(state: SimulationState, world: WorldBluep
         entities.push({ kind, id, label, asset, transform: transform ? { ...transform } : null, status,
             selectionKey: kind + ':' + id, ...(plot ? { plot: { ...plot } } : {}) });
     };
-    add('campfire', campfire.id, 'Settlement campfire', 'stoneCampfire', campfire.transform, { living: false });
+    add('campfire', campfire.id, 'Settlement campfire', 'stoneCampfire', campfire.transform,
+        { living: false, campfireLit: inspectCampfire(state).lit });
     // Cache positions by resident/animal and assignment. New arrivals never move survivors.
     const allocatePoint = (key: string, preferred: {
         x: number;
@@ -469,7 +477,10 @@ export function projectFjordSettlement(state: SimulationState, world: WorldBluep
                 { living: true, mining: !!miner, presence, encounter, expedition: mission?.id, expeditionWalking: partyPoint?.moving ?? false,
                     aboardShip: transport?.shipId, aboardAnchor: transport ? aboardAnchor : undefined,
                     sex: p.dna.sex, age, indoorReason, occupation: p.occupation, equipment: equipmentFor(state, id),
+                    parentIds: [...p.parentIds], householdId: home.id, partnerId: p.partnerId,
+                    homeCenter: plot ? { x: plot.x, z: plot.z } : undefined,
                     workEligible: state.mechanics ? inspectWork(state, id).reason === null : false,
+                    atPhysicalWork: residentAtFortificationWork(state, id),
                     workHomeId: residence?.buildingId ?? undefined });
             const appearance = projectResidentAppearance(state, id)!;
             entities[entities.length - 1].dna = appearance.dna;
