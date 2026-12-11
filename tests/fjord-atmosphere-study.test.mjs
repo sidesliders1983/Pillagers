@@ -3,9 +3,9 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { load } from './load-source.mjs';
 
-const { Color, Scene, Group, Mesh, BoxGeometry, MeshStandardMaterial, Texture, Vector3 } =
+const { Color, Scene, Group, Mesh, InstancedMesh, BoxGeometry, MeshStandardMaterial, Texture, Vector3, ShaderLib } =
     createRequire(import.meta.url)('three');
-const { fjordAtmosphereStudy, studySolarProgress } = load('../src/config/FjordAtmosphereStudy.ts');
+const { fjordAtmosphereStudy, fjordMaterialStudy, studySolarProgress } = load('../src/config/FjordAtmosphereStudy.ts');
 const { WorldLighting } = load('../src/core/WorldLighting.ts');
 const { fjordPresentation } = load('../src/config/FjordPresentation.ts');
 const { SeasonTint } = load('../src/world/SeasonTint.ts');
@@ -13,6 +13,7 @@ const { StructureSeasonTint } = load('../src/world/StructureSeasonTint.ts');
 const { FjordsideWater } = load('../src/world/FjordsideWater.ts');
 const { DirectionalAtmosphere } = load('../src/world/DirectionalAtmosphere.ts');
 const { northernLightProfile } = load('../src/config/NorthernSeasonalLight.ts');
+const { tintNativeTerrainPlane } = load('../src/world/FjordMaterialPlanes.ts');
 
 const study = (look, layers) =>
     fjordAtmosphereStudy(new URLSearchParams({ atmosphereStudy: look, atmosphereLayers: layers }));
@@ -36,10 +37,82 @@ test('the atmosphere study is opt-in and its fixed visual samples use the existi
     assert.equal(fjordAtmosphereStudy(new URLSearchParams('atmosphereStudy=typo')), undefined);
     assert.deepEqual([...study('golden', 'water,typo,palette,water').layers], ['palette', 'water']);
     assert.equal(studySolarProgress(study('auto', 'light'), .36), .36);
-    for (const [look, elevation] of [['golden', 10], ['blue', -3]]) {
+    for (const [look, elevation] of [['golden', 10], ['blue', -3], ['day', 45]]) {
         const sun = northernLightProfile(studySolarProgress(study(look, 'none'), .5));
         assert.ok(Math.abs(sun.sunElevation * 180 / Math.PI - elevation) < 1e-10);
         assert.equal(Math.atan2(sun.sunDirection[0], sun.sunDirection[2]), Math.PI * .75);
+    }
+});
+
+test('neutral daylight retains native sun, fog, exposure and atmosphere consumers', () => {
+    const baseline = lightFixture('day', 'none'), candidate = lightFixture('day', 'light,fog,water');
+    try {
+        assert.deepEqual(candidate.inspect(), baseline.inspect());
+        const direction = new Vector3(), color = new Color();
+        const expected = new Vector3(), expectedColor = new Color();
+        assert.equal(candidate.lighting.copySeasonalSun(direction, color),
+            baseline.lighting.copySeasonalSun(expected, expectedColor));
+        assert.deepEqual(direction, expected);
+        assert.deepEqual(color, expectedColor);
+    } finally { baseline.lighting.dispose(); candidate.lighting.dispose(); }
+});
+
+test('material study has independent native and family selections', () => {
+    const parse = mode => fjordMaterialStudy(new URLSearchParams({ atmosphereMaterials: mode }));
+    assert.equal(parse('off'), undefined);
+    assert.deepEqual(parse('native'), { nativeTerrain: true, families: new Set() });
+    assert.deepEqual([...parse('stone').families], ['stone']);
+    assert.deepEqual([...parse('planes').families], ['terrain', 'canopy', 'stone', 'timber']);
+    const low = new Color(0xffffff), high = low.clone();
+    tintNativeTerrainPlane(low, 0, 0, 0, .35);
+    tintNativeTerrainPlane(high, 32, 29, 0, .92);
+    assert.ok(high.r > low.r && high.g > low.g && high.b < low.b);
+});
+
+test('material planes share instance owners and retain native maps, snow, wind hooks and stable keys', () => {
+    const map = new Texture(), geometry = new BoxGeometry();
+    const ground = new MeshStandardMaterial({ name: 'Ground037', map, roughnessMap: map });
+    const leaves = new MeshStandardMaterial({ name: 'leaves', map, normalMap: map });
+    const stones = new MeshStandardMaterial({ name: 'rock', map });
+    const timber = new MeshStandardMaterial({ name: 'roof', map });
+    leaves.onBeforeCompile = shader => { shader.vertexShader += '\n// original wind'; };
+    leaves.customProgramCacheKey = () => 'wind';
+    const root = new Group(), terrain = new Mesh(geometry, ground), house = new Mesh(geometry, timber);
+    const tree = new InstancedMesh(geometry, leaves, 2);
+    const rock = new InstancedMesh(geometry, stones, 2), boulder = new InstancedMesh(geometry, stones, 1);
+    tree.name = 'kaykit-conifer-a'; tree.userData.seasonalFoliage = true;
+    rock.name = 'kaykit-rock-small-a'; boulder.name = 'kaykit-boulder-b';
+    root.add(terrain, house, tree, rock, boulder);
+    const selection = fjordMaterialStudy(new URLSearchParams('atmosphereMaterials=planes'));
+    const season = new SeasonTint(root, terrain, 30, true, selection);
+    const building = new StructureSeasonTint(house, 'upward', true);
+    const compile = material => {
+        const shader = { ...ShaderLib.standard, uniforms: {} };
+        material.onBeforeCompile(shader, {});
+        assert.equal(shader.vertexShader.match(/varying vec3 vStudyPlaneNormal;/g)?.length, 1);
+        assert.ok(shader.fragmentShader.indexOf('fjordMaterialPlane(diffuseColor.rgb)') <
+            shader.fragmentShader.indexOf('#include <color_fragment>'));
+        return shader;
+    };
+    try {
+        assert.equal(rock.material, boulder.material);
+        assert.notEqual(rock.material, stones);
+        assert.equal(tree.material.normalMap, map);
+        assert.equal(terrain.material.roughnessMap, map);
+        assert.equal(house.material.map, map);
+        assert.match(compile(tree.material).vertexShader, /original wind/);
+        assert.match(compile(tree.material).fragmentShader, /seasonSnowAmount/);
+        assert.match(compile(ground).fragmentShader, /summitCap/);
+        assert.match(compile(house.material).fragmentShader, /structureSnowAmount/);
+        const key = rock.material.customProgramCacheKey();
+        season.refreshFoliage(root);
+        assert.equal(rock.material.customProgramCacheKey(), key);
+    } finally {
+        building.dispose(); season.dispose();
+        assert.equal(tree.material, leaves);
+        assert.equal(rock.material, stones);
+        assert.equal(house.material, timber);
+        for (const resource of [ground, leaves, stones, timber, geometry, map]) resource.dispose();
     }
 });
 

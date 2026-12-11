@@ -50,7 +50,7 @@ export class WorldLighting {
     /** Unattenuated linear solar color and actual intensity for independent direct/ambient consumers. */
     copySeasonalSun(direction: Vector3, color: Color) {
         if (this.annualProgress === undefined) return undefined;
-        if (this.atmosphereStudy?.layers.has('light')) {
+        if (this.atmosphereStudy?.look !== 'day' && this.atmosphereStudy?.layers.has('light')) {
             direction.copy(this.lightDirection);
             color.copy(this.directional.color);
             return this.directional.intensity;
@@ -168,7 +168,7 @@ export class WorldLighting {
     /** Reuse one native light set and fog range. Inputs are reset to the season sample each frame. */
     private applyAtmosphereStudy() {
         const study = this.atmosphereStudy;
-        if (!study || this.annualProgress === undefined) return;
+        if (!study || study.look === 'day' || this.annualProgress === undefined) return;
         const elevation = Math.asin(this.lightDirection.y) * 180 / Math.PI;
         const strength = this.studyStrength = study.look === 'auto' ?
             1 - MathUtils.smoothstep(elevation, 12, 31) : 1;

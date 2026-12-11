@@ -15,6 +15,7 @@ const out = process.env.QA_OUTPUT || 'artifacts/fjord-atmosphere';
 const tiers = (process.env.QA_TIERS || 'standard,low').split(',');
 const looks = (process.env.QA_LOOKS || 'golden,blue').split(',');
 const variants = (process.env.QA_LAYERS || 'none;all').split(';');
+const materialLooks = (process.env.QA_MATERIALS || 'off').split(',');
 const sampleFrames = Number(process.env.QA_FRAMES || 10);
 assert.ok(Number.isInteger(sampleFrames) && sampleFrames >= 0);
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -63,9 +64,10 @@ try {
             isMobile: tier === 'low', hasTouch: tier === 'low' });
         let camera, reference, continuedCore;
         try {
-            for (const look of looks) for (const layers of variants) {
+            for (const look of looks) for (const layers of variants) for (const materialLook of materialLooks) {
+                if (layers === 'none' && materialLook !== 'off') continue;
                 const page = await context.newPage();
-                const label = tier + '-' + look + '-' + layers.replaceAll(',', '-');
+                const label = tier + '-' + look + '-' + layers.replaceAll(',', '-') + (materialLook === 'off' ? '' : '-' + materialLook);
                 console.log('OPEN', label);
                 page.setDefaultTimeout(150000);
                 page.on('pageerror', error => result.errors.push({ label, message: error.message }));
@@ -85,6 +87,7 @@ try {
                     }, { fixture, tier });
                     const query = new URLSearchParams({ atmosphereStudy: look });
                     if (layers !== 'all') query.set('atmosphereLayers', layers);
+                    if (materialLook !== 'off') query.set('atmosphereMaterials', materialLook);
                     await page.goto(url + '/fjord-play?' + query, { waitUntil: 'domcontentloaded' });
                     await page.getByRole('button', { name: /^Continue campaign/ }).click();
                     await page.waitForFunction(() => window.__fjordAudit?.golden &&
@@ -99,7 +102,7 @@ try {
                         const { firstFrameMs, playableMs, resources } = JSON.parse(raw);
                         return { firstFrameMs, playableMs, resources };
                     });
-                    const entry = { label, look, layers, tier, viewport, startup, views: {} };
+                    const entry = { label, look, layers, materialLook, tier, viewport, startup, views: {} };
                     result.cases.push(entry);
                     for (const [view, pose] of Object.entries({ rts: camera, close })) {
                         const frame = await page.evaluate(camera => window.__fjordAudit.golden.capture({ time: 1, camera }), pose);
@@ -144,7 +147,7 @@ try {
                             }
                         }, sampleFrames);
                     }
-                    if (layers === 'all' && look === 'golden') {
+                    if (layers === 'all' && look === 'golden' && materialLook === 'off') {
                         const target = camera.target.map((value, i) => value + [5, 0, -4][i]);
                         const [x, y, z] = camera.position.map((value, i) => value - camera.target[i]);
                         const angle = .36;

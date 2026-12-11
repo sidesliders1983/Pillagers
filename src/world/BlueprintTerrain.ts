@@ -5,6 +5,7 @@ import { blendedMaterialIds, groundBlendMaskSteps, groundLayerIndexSteps } from 
 import { createSpatialOverlay } from './SpatialOverlay';
 import { environmentColours } from './EnvironmentOverlay';
 import { macroRegions } from '../world-generation/MacroIsland';
+import { tintNativeTerrainPlane } from './FjordMaterialPlanes';
 import {
     BufferAttribute, BufferGeometry, Mesh, MeshStandardMaterial, Color,
     Texture, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, ClampToEdgeWrapping,
@@ -54,15 +55,16 @@ export function createBlueprintTerrain(...args: Parameters<typeof terrainBuildSt
 export async function createBlueprintTerrainAsync(world: WorldBlueprint,
     sources?: ReadonlyMap<string, MeshStandardMaterial>, overlay = 'none', wear?: readonly number[],
     blending: 'baseline' | 'zoned' = 'baseline', snow = false,
-    yieldControl: () => Promise<void> = () => new Promise(resolve => setTimeout(resolve, 0))) {
-    const steps = terrainBuildSteps(world, sources, overlay, wear, blending, snow);
+    yieldControl: () => Promise<void> = () => new Promise(resolve => setTimeout(resolve, 0)), nativePlanes = false) {
+    const steps = terrainBuildSteps(world, sources, overlay, wear, blending, snow, nativePlanes);
     let step = steps.next();
     while (!step.done) { await yieldControl(); step = steps.next(); }
     return step.value;
 }
 
 function* terrainBuildSteps(world: WorldBlueprint,
-    sources?: ReadonlyMap<string, MeshStandardMaterial>, overlay = 'none', wear?: readonly number[], blending: 'baseline' | 'zoned' = 'baseline', snow = false): Generator<void, Mesh> {
+    sources?: ReadonlyMap<string, MeshStandardMaterial>, overlay = 'none', wear?: readonly number[],
+    blending: 'baseline' | 'zoned' = 'baseline', snow = false, nativePlanes = false): Generator<void, Mesh> {
     const blended = blending === 'zoned' && !!world.environment && !!sources && overlay === 'none';
     const { terrain } = world;
     const triangles = terrainIndices(terrain);
@@ -144,6 +146,8 @@ function* terrainBuildSteps(world: WorldBlueprint,
             colour.set(nav.cells[cell] ? '#4d9c67' : '#a94d43');
         } else {
             colour.setScalar(world.biomes.cells[index] === 'water' ? .72 : 1);
+            if (nativePlanes && overlay === 'none' && world.biomes.cells[index] !== 'water')
+                tintNativeTerrainPlane(colour, x, terrain.heights[index] - world.waterLevel, z, smoothed.corners[index * 3 + 1]);
         }
         append(x, terrain.heights[index], z, (column + .5) / terrain.columns,
             (row + .5) / terrain.rows, colour);

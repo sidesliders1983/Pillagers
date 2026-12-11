@@ -28,6 +28,7 @@ import { tentBuildingPlot, clearBuildingPlotNature, BuildingPlot } from './Build
 export interface WorldSelection {
     atmosphere?: DirectionalAtmosphere;
     atmosphereWater?: boolean;
+    nativeTerrainPlanes?: boolean;
     groundStyle?: 'iceland-v1';
     discovery?: DiscoveryView;
     preparation?: <T>(stage: string, operation: () => T | Promise<T>) => Promise<T>;
@@ -131,7 +132,7 @@ export async function createWorld(assets: AssetManager, selection: WorldSelectio
             const surface = createBlueprintSurface(blueprint);
             terrain = await prepare('terrain-mesh-and-masks', () => createBlueprintTerrainAsync(blueprint,grounds?.materials,'none',
                 selection.initialGroundWeights?.() ?? (canonical ? blueprint.terrain.heights.map(() => 0) : undefined), island ? 'zoned' : 'baseline',
-                false));
+                false, undefined, selection.nativeTerrainPlanes));
             if (blueprint.config.conifers === 'ez-tree') {
                 try { pines = await prepare('pine-assets-fetch-decode', () => loadPineModels(assets, selection.quality)); }
                 catch (error) { if (!canonical) throw error;

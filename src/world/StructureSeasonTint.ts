@@ -1,6 +1,7 @@
 import { Color, Mesh, MeshStandardMaterial, Object3D } from 'three';
 import { seasonBlend } from '../config/timeVisualization';
 import { fjordStudyPalette } from '../config/FjordAtmosphereStudy';
+import { addFjordMaterialPlanes, fjordMaterialPlanesKey } from './FjordMaterialPlanes';
 
 /** Instance-owned seasonal snow on static, authored structures; source assets stay untouched. */
 export class StructureSeasonTint {
@@ -11,7 +12,7 @@ export class StructureSeasonTint {
     private materials = new Map<MeshStandardMaterial, MeshStandardMaterial>();
     private bindings: { mesh: Mesh; original: Mesh['material'] }[] = [];
 
-    constructor(root: Object3D, private coverage: 'upward' | 'all' = 'upward') {
+    constructor(root: Object3D, private coverage: 'upward' | 'all' = 'upward', private materialPlanes = false) {
         root.traverse(node => {
             if (!(node instanceof Mesh)) return;
             const original = node.material;
@@ -30,8 +31,10 @@ export class StructureSeasonTint {
         const material = source.clone();
         const previous = source.onBeforeCompile;
         const sourceKey = source.customProgramCacheKey();
+        const family = /stone|rock/.test(source.name.toLowerCase()) ? 'stone' : 'timber';
         material.onBeforeCompile = (shader, renderer) => {
             previous.call(material, shader, renderer);
+            if (this.materialPlanes) addFjordMaterialPlanes(shader, family);
             shader.uniforms.structureSnowAmount = this.amount;
             shader.uniforms.structureSnowTone = { value: this.snowTone };
             // The native transformed normal includes source rotations and non-uniform scale.
@@ -55,7 +58,7 @@ export class StructureSeasonTint {
             ].join('\n'));
         };
         material.customProgramCacheKey = () => sourceKey + ':structure-season-snow-v1' +
-            (this.coverage === 'all' ? ':all-faces' : '');
+            (this.coverage === 'all' ? ':all-faces' : '') + (this.materialPlanes ? '|' + fjordMaterialPlanesKey + ':' + family : '');
         this.materials.set(source, material);
         return material;
     }

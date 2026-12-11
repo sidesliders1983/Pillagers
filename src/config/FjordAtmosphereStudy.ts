@@ -1,6 +1,12 @@
 const layers = ['light', 'palette', 'fog', 'dressing', 'water'] as const;
 type AtmosphereLayer = typeof layers[number];
-type StudyLook = 'auto' | 'golden' | 'blue';
+type StudyLook = 'auto' | 'golden' | 'blue' | 'day';
+const materialFamilies = ['terrain', 'canopy', 'stone', 'timber'] as const;
+export type StudyMaterialFamily = typeof materialFamilies[number];
+export interface FjordMaterialStudy {
+    readonly nativeTerrain: boolean;
+    readonly families: ReadonlySet<StudyMaterialFamily>;
+}
 
 export interface FjordAtmosphereStudy {
     readonly look: StudyLook;
@@ -10,10 +16,17 @@ export interface FjordAtmosphereStudy {
 /** URL-only review settings. No flags are stored in the campaign or player preferences. */
 export function fjordAtmosphereStudy(query: URLSearchParams): FjordAtmosphereStudy | undefined {
     const look = query.get('atmosphereStudy');
-    if (look !== 'auto' && look !== 'golden' && look !== 'blue') return;
+    if (look !== 'auto' && look !== 'golden' && look !== 'blue' && look !== 'day') return;
     const raw = query.get('atmosphereLayers');
     const selected = raw === null ? layers : raw.split(',');
     return { look, layers: new Set(layers.filter(layer => selected.includes(layer))) };
+}
+
+export function fjordMaterialStudy(query: URLSearchParams): FjordMaterialStudy | undefined {
+    const selection = query.get('atmosphereMaterials');
+    if (selection === 'native') return { nativeTerrain: true, families: new Set() };
+    const families = materialFamilies.filter(family => selection === 'planes' || selection === family);
+    if (families.length) return { nativeTerrain: false, families: new Set(families) };
 }
 
 /** Match both sides of each still to the same existing solar sample, independent of snow/season. */
@@ -21,6 +34,7 @@ export function studySolarProgress(study: FjordAtmosphereStudy | undefined, prog
     switch (study?.look) {
         case 'golden': return Math.acos(.4) / (Math.PI * 2);   // +10° elevation
         case 'blue': return Math.acos(.92) / (Math.PI * 2);   // −3° elevation
+        case 'day': return .5;                             // +45° elevation
         default: return progress;
     }
 }
