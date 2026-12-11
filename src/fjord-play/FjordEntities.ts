@@ -7,7 +7,7 @@ import type { SimulationState } from '../simulation/SimulationCore';
 import { createBlueprintSurface, type TerrainSurface } from '../world-generation/TerrainQueries';
 import type { Point2, WorldBlueprint } from '../world-generation/WorldBlueprint';
 import { StructureSeasonTint } from '../world/StructureSeasonTint';
-import { HomeLighting } from '../world/HomeLighting';
+import { HomeLighting, supportedHomeLights } from '../world/HomeLighting';
 import { HomeGroundGlow } from '../world/HomeGroundGlow';
 import type { Texture } from 'three';
 import type { SeasonAppearance } from '../world/SeasonAppearanceTransition';
@@ -233,7 +233,8 @@ export class FjordEntities {
     private homeDarkness = 0;
     private homeGround?: HomeGroundGlow;
     constructor(private models: FjordModels, private decorateMaterials?: (root: Object3D) => void,
-        private homeMasks?: ReadonlyMap<string, Texture>, private animateConstruction = true) {
+        private homeMasks?: ReadonlyMap<string, Texture>, private animateConstruction = true,
+        private atmospherePalette = false, private timberPlanes = false) {
     }
     setHomeDarkness(darkness: number) {
         if (darkness === this.homeDarkness) return;
@@ -399,7 +400,9 @@ export class FjordEntities {
                     this.remove(entry.model);
                 }
                 const season = entity.kind === 'building' || entity.kind === 'household' || entity.kind === 'campfire'
-                    ? new StructureSeasonTint(model) : undefined;
+                    ? new StructureSeasonTint(model, 'upward', this.timberPlanes && entity.kind === 'building' &&
+                        supportedHomeLights.some(asset => asset === entity.asset)) : undefined;
+                if (this.atmospherePalette && entity.kind === 'building') season?.applyAtmospherePalette();
                 if (this.seasonAppearance) season?.setSnowAmount(this.seasonAppearance.snowAmount);
                 else season?.update(this.seasonProgress);
                 const house = entity.kind === 'building' ? model.getObjectByName(entity.asset) : undefined;

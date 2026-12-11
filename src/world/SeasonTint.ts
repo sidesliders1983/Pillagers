@@ -1,7 +1,16 @@
-import { Color, Group, Mesh, MeshStandardMaterial } from 'three';
+import { Color, Group, InstancedMesh, Mesh, MeshStandardMaterial, type Material } from 'three';
 import { seasonBlend, seasonPresets } from '../config/timeVisualization';
 import { fjordTerrain } from '../config/FjordTerrain';
 import type { SeasonAppearance } from './SeasonAppearanceTransition';
+import { fjordStudyPalette, type FjordMaterialStudy, type StudyMaterialFamily } from '../config/FjordAtmosphereStudy';
+import { addFjordMaterialPlanes, fjordMaterialPlanesKey } from './FjordMaterialPlanes';
+
+const studyTerrainTints: Readonly<Record<string, number>> = {
+    Ground037: fjordStudyPalette.grass,
+    Ground054: fjordStudyPalette.soil,
+    grass_path_2: fjordStudyPalette.soil,
+    mossy_rock: fjordStudyPalette.stone,
+};
 
 /** Only material uniforms change during the cycle; geometry and instancing stay intact. */
 export class SeasonTint {
@@ -12,12 +21,15 @@ export class SeasonTint {
         cacheKey: MeshStandardMaterial['customProgramCacheKey'];
     }>();
     private foliageSources = new Map<Mesh, Mesh['material']>();
+    private stones = new Map<MeshStandardMaterial, MeshStandardMaterial>();
     private tint = new Color();
     private next = new Color();
     private snow = new Map<MeshStandardMaterial, { value: number }>();
     private snowTone = new Color('#edf2f3');
 
-    constructor(root: Group, terrain: Mesh, private summitLine: number | null = null) {
+    constructor(root: Group, terrain: Mesh, private summitLine: number | null = null,
+        private atmospherePalette = false, private materialStudy?: FjordMaterialStudy) {
+        if (atmospherePalette) this.snowTone.setHex(fjordStudyPalette.snow);
         // Generated terrain has child sand, rock and path layers. Tint their existing materials too.
         terrain.traverse(node => {
             if (!(node instanceof Mesh)) return;
@@ -27,7 +39,9 @@ export class SeasonTint {
                 this.groundHooks.set(material, {
                     compile: material.onBeforeCompile, cacheKey: material.customProgramCacheKey
                 });
-                this.addSnow(material, false);
+                const family = material.name === 'mossy_rock' && materialStudy?.families.has('stone') ? 'stone' :
+                    material.name !== 'Climate snow candidate' && materialStudy?.families.has('terrain') ? 'terrain' : undefined;
+                this.addSnow(material, false, family);
             }
         });
         this.refreshFoliage(root);
@@ -36,8 +50,10 @@ export class SeasonTint {
     /** Discovery replaces scenery, while the terrain and its GPU-bound uniforms remain alive. */
     refreshFoliage(root: Group) {
         this.releaseFoliage();
-        const clones = new Map<MeshStandardMaterial, MeshStandardMaterial>();
-        const copy = (source: MeshStandardMaterial) => {
+        const canopyCopies = new Map<MeshStandardMaterial, MeshStandardMaterial>();
+        const foliageCopies = new Map<MeshStandardMaterial, MeshStandardMaterial>();
+        const copy = (source: MeshStandardMaterial, canopy: boolean) => {
+            const clones = canopy ? canopyCopies : foliageCopies;
             let material = clones.get(source);
             if (!material) {
                 material = source.clone();
@@ -45,17 +61,36 @@ export class SeasonTint {
                 material.customProgramCacheKey = source.customProgramCacheKey;
                 clones.set(source, material);
                 this.materials.set(material, source.color.clone());
-                this.addSnow(material, true);
+                this.addSnow(material, true, canopy ? 'canopy' : undefined);
             }
             return material;
         };
         root.traverse(node => {
-            if (!(node instanceof Mesh) || !node.userData.seasonalFoliage) return;
+            if (!(node instanceof Mesh)) return;
+            const stone = this.materialStudy?.families.has('stone') && node instanceof InstancedMesh &&
+                /^kaykit-(rock|boulder)-/.test(node.name);
+            if (!node.userData.seasonalFoliage && !stone) return;
+            const canopy = !!this.materialStudy?.families.has('canopy') && /conifer|deciduous/.test(node.name);
+            const bind = (source: Material) =>
+                source instanceof MeshStandardMaterial ? stone ? this.stoneCopy(source) : copy(source, canopy) : source;
             this.foliageSources.set(node, node.material);
             node.material = Array.isArray(node.material)
-                ? node.material.map(material => copy(material as MeshStandardMaterial))
-                : copy(node.material as MeshStandardMaterial);
+                ? node.material.map(bind) : bind(node.material);
         });
+    }
+
+    private stoneCopy(source: MeshStandardMaterial) {
+        const cached = this.stones.get(source);
+        if (cached) return cached;
+        const material = source.clone();
+        const previous = source.onBeforeCompile, key = source.customProgramCacheKey();
+        material.onBeforeCompile = (shader, renderer) => {
+            previous.call(material, shader, renderer);
+            addFjordMaterialPlanes(shader, 'stone');
+        };
+        material.customProgramCacheKey = () => key + '|' + fjordMaterialPlanesKey + ':stone';
+        this.stones.set(source, material);
+        return material;
     }
 
     private releaseFoliage() {
@@ -66,15 +101,18 @@ export class SeasonTint {
             material.dispose();
         }
         this.materials.clear();
+        for (const material of this.stones.values()) material.dispose();
+        this.stones.clear();
     }
 
-    private addSnow(material: MeshStandardMaterial, foliage: boolean) {
+    private addSnow(material: MeshStandardMaterial, foliage: boolean, family?: StudyMaterialFamily) {
         const amount = { value: 0 };
         this.snow.set(material, amount);
         const previous = material.onBeforeCompile;
         const key = material.customProgramCacheKey();
         material.onBeforeCompile = (shader, renderer) => {
             previous.call(material, shader, renderer);
+            if (family) addFjordMaterialPlanes(shader, family);
             shader.uniforms.seasonSnowAmount = amount;
             shader.uniforms.seasonSnowTone = { value: this.snowTone };
             shader.fragmentShader = 'uniform float seasonSnowAmount; uniform vec3 seasonSnowTone;\n' + shader.fragmentShader;
@@ -112,7 +150,8 @@ export class SeasonTint {
             }
         };
         material.customProgramCacheKey = () => key + (foliage ? 'season-foliage-v3-source-mask' : 'season-ground-v1') +
-            (!foliage && this.summitLine !== null ? '|fjord-summit-v1:' + material.name : '');
+            (!foliage && this.summitLine !== null ? '|fjord-summit-v1:' + material.name : '') +
+            (family ? '|' + fjordMaterialPlanesKey + ':' + family : '');
     }
 
     update(progress: number | null) {
@@ -140,8 +179,14 @@ export class SeasonTint {
         for (const [ground, base] of this.grounds) {
             ground.color.copy(base);
             if (this.summitLine === null || ground.name !== 'mossy_rock') ground.color.multiply(appearance.ground);
+            if (this.atmospherePalette && studyTerrainTints[ground.name] !== undefined)
+                ground.color.multiply(this.next.setHex(studyTerrainTints[ground.name]));
         }
-        for (const [material, base] of this.materials) material.color.copy(base).multiply(appearance.foliage);
+        if (this.atmospherePalette) this.tint.setHex(fjordStudyPalette.foliage);
+        for (const [material, base] of this.materials) {
+            material.color.copy(base).multiply(appearance.foliage);
+            if (this.atmospherePalette) material.color.multiply(this.tint);
+        }
     }
 
     /** Apply a canonical weather severity without inventing a seasonal clock. */

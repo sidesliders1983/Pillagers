@@ -132,9 +132,9 @@ export const audit = {
         if (human) {
             const prototype = Object.getPrototypeOf(human);
             for (const method of ['update', 'shapePose', 'applyDNA', 'neutralFitSignature']) this.wrap(prototype, method, 'human.' + method);
-            this.wrap(Object.getPrototypeOf(human.mixer), 'update', 'mixer.update');
-            this.wrap(Object.getPrototypeOf(human.modules), 'refit', 'modules.refit');
-            this.wrap(Object.getPrototypeOf(human.fit), 'refit', 'bodyFit.refit');
+            if (human.mixer) this.wrap(Object.getPrototypeOf(human.mixer), 'update', 'mixer.update');
+            if (human.modules) this.wrap(Object.getPrototypeOf(human.modules), 'refit', 'modules.refit');
+            if (human.fit) this.wrap(Object.getPrototypeOf(human.fit), 'refit', 'bodyFit.refit');
             this.wrap(Box3.prototype, 'setFromObject', 'bounds.setFromObject');
         }
         const originalUpdate = controller.update.bind(controller);

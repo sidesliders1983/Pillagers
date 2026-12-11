@@ -1,0 +1,1005 @@
+{
+  "source": "b28f7fd7ebd4441f748cb22d86e359634d9752df",
+  "trackedDiff": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "fixture": {
+    "seed": 17,
+    "sha256": "271cfddc468d0991fede079ee8199e5d86c42555d0dde2e3ecbe281508c3898e",
+    "time": {
+      "winter": 800,
+      "tick": 500
+    }
+  },
+  "browser": "156.0.8078.79",
+  "cases": [
+    {
+      "label": "low-golden-none",
+      "look": "golden",
+      "layers": "none",
+      "tier": "low",
+      "viewport": {
+        "width": 430,
+        "height": 840
+      },
+      "views": {
+        "rts": {
+          "core": "7bbd5f39cae0ee69668367477fcb9615357f203eaec9a3314c77a0956f0307a7",
+          "geometry": "564f858cda13aab38ac2d1b779b6a486c7db6a5a75db8f2e333ad6f853bd9451",
+          "actorPoses": "71dfdbde138c5b017be7f253e4064de2253d2910270fa10f8829a7839c8035f9",
+          "camera": {
+            "position": [
+              98,
+              34.46178960800171,
+              114
+            ],
+            "target": [
+              70,
+              4.461789608001709,
+              146
+            ],
+            "fov": 45,
+            "aspect": 0.5119047619047619,
+            "projection": [
+              4.716138121845116,
+              0,
+              0,
+              0,
+              0,
+              2.4142135623730954,
+              0,
+              0,
+              0,
+              0,
+              -1.0000833368057,
+              -1,
+              0,
+              0,
+              -0.20000833368057003,
+              0
+            ]
+          },
+          "quality": "low",
+          "calendar": {
+            "season": "Summer",
+            "year": 800,
+            "progress": 0.5,
+            "visualProgress": 0.5,
+            "winterWeight": 0
+          },
+          "placeholders": [],
+          "screenshot": "low-golden-none-rts.png",
+          "lighting": {
+            "sun": [
+              1,
+              0.764083169975467,
+              0.46028080090342743
+            ],
+            "intensity": 1.5866666666666653,
+            "ambient": 1.145085703125,
+            "fog": {
+              "near": 160,
+              "far": 400
+            },
+            "shadowMaps": [
+              [
+                1024,
+                1024
+              ]
+            ]
+          },
+          "renderer": {
+            "callsIncludingShadows": 238,
+            "trianglesIncludingShadows": 1216679,
+            "geometries": 165,
+            "textures": 102,
+            "pixelRatio": 1,
+            "width": 430,
+            "height": 840
+          }
+        },
+        "close": {
+          "core": "7bbd5f39cae0ee69668367477fcb9615357f203eaec9a3314c77a0956f0307a7",
+          "geometry": "564f858cda13aab38ac2d1b779b6a486c7db6a5a75db8f2e333ad6f853bd9451",
+          "actorPoses": "71dfdbde138c5b017be7f253e4064de2253d2910270fa10f8829a7839c8035f9",
+          "camera": {
+            "position": [
+              105,
+              22.461789608001713,
+              137
+            ],
+            "target": [
+              74,
+              5.461789608001709,
+              146
+            ],
+            "fov": 45,
+            "aspect": 0.5119047619047619,
+            "projection": [
+              4.716138121845116,
+              0,
+              0,
+              0,
+              0,
+              2.4142135623730954,
+              0,
+              0,
+              0,
+              0,
+              -1.0000833368057,
+              -1,
+              0,
+              0,
+              -0.20000833368057003,
+              0
+            ]
+          },
+          "quality": "low",
+          "calendar": {
+            "season": "Summer",
+            "year": 800,
+            "progress": 0.5,
+            "visualProgress": 0.5,
+            "winterWeight": 0
+          },
+          "placeholders": [],
+          "screenshot": "low-golden-none-close.png",
+          "lighting": {
+            "sun": [
+              1,
+              0.764083169975467,
+              0.46028080090342743
+            ],
+            "intensity": 1.5866666666666653,
+            "ambient": 1.145085703125,
+            "fog": {
+              "near": 160,
+              "far": 400
+            },
+            "shadowMaps": [
+              [
+                1024,
+                1024
+              ]
+            ]
+          },
+          "renderer": {
+            "callsIncludingShadows": 236,
+            "trianglesIncludingShadows": 1252603,
+            "geometries": 165,
+            "textures": 102,
+            "pixelRatio": 1,
+            "width": 430,
+            "height": 840
+          }
+        }
+      },
+      "performance": {
+        "frames": {
+          "count": 8,
+          "total": 10583,
+          "mean": 1322.875,
+          "min": 1200,
+          "max": 1483.4000000000015,
+          "p50": 1266.6,
+          "p95": 1483.4,
+          "p99": 1483.4,
+          "over33": 8,
+          "over50": 8
+        },
+        "renderCPU": {
+          "count": 9,
+          "total": 238.2000000004191,
+          "mean": 26.466666666713234,
+          "min": 13.300000000046566,
+          "max": 54.10000000009313,
+          "p50": 21.9,
+          "p95": 54.1,
+          "p99": 54.1,
+          "over33": 3,
+          "over50": 1
+        },
+        "shadowCPU": [
+          4.100000000093132,
+          3.5999999998603016,
+          1.6999999999534339,
+          19.4000000001397,
+          1.6999999999534339,
+          2.8999999999068677,
+          2.2999999998137355,
+          2.2999999998137355,
+          1.5
+        ],
+        "gpu": {
+          "count": 1,
+          "total": 1319.901028,
+          "mean": 1319.901028,
+          "min": 1319.901028,
+          "max": 1319.901028,
+          "p50": 1319.9,
+          "p95": 1319.9,
+          "p99": 1319.9,
+          "over33": 1,
+          "over50": 1
+        },
+        "gpuSupported": true,
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "programs": 80,
+        "materials": 110,
+        "heap": {
+          "used": 178156596,
+          "total": 180171976,
+          "limit": 4395630592
+        },
+        "elapsedSinceNavigationMS": 63539.60000000009
+      },
+      "coreAfterSevenTicks": "64522c8689801a598e1cb09e35d726e6c6047f74ec65d6f03f3b4b471c7d862a"
+    },
+    {
+      "label": "low-golden-all",
+      "look": "golden",
+      "layers": "all",
+      "tier": "low",
+      "viewport": {
+        "width": 430,
+        "height": 840
+      },
+      "views": {
+        "rts": {
+          "core": "7bbd5f39cae0ee69668367477fcb9615357f203eaec9a3314c77a0956f0307a7",
+          "geometry": "564f858cda13aab38ac2d1b779b6a486c7db6a5a75db8f2e333ad6f853bd9451",
+          "actorPoses": "71dfdbde138c5b017be7f253e4064de2253d2910270fa10f8829a7839c8035f9",
+          "camera": {
+            "position": [
+              98,
+              34.46178960800171,
+              114
+            ],
+            "target": [
+              70,
+              4.461789608001709,
+              146
+            ],
+            "fov": 45,
+            "aspect": 0.5119047619047619,
+            "projection": [
+              4.716138121845116,
+              0,
+              0,
+              0,
+              0,
+              2.4142135623730954,
+              0,
+              0,
+              0,
+              0,
+              -1.0000833368057,
+              -1,
+              0,
+              0,
+              -0.20000833368057003,
+              0
+            ]
+          },
+          "quality": "low",
+          "calendar": {
+            "season": "Summer",
+            "year": 800,
+            "progress": 0.5,
+            "visualProgress": 0.5,
+            "winterWeight": 0
+          },
+          "placeholders": [],
+          "screenshot": "low-golden-all-rts.png",
+          "lighting": {
+            "sun": [
+              1,
+              0.5316418309058593,
+              0.21922482822130468
+            ],
+            "intensity": 2.4117333333333315,
+            "ambient": 1.5344148421875,
+            "fog": {
+              "near": 84.80000000000001,
+              "far": 332
+            },
+            "shadowMaps": [
+              [
+                1024,
+                1024
+              ]
+            ]
+          },
+          "renderer": {
+            "callsIncludingShadows": 244,
+            "trianglesIncludingShadows": 1206041,
+            "geometries": 165,
+            "textures": 102,
+            "pixelRatio": 1,
+            "width": 430,
+            "height": 840
+          }
+        },
+        "close": {
+          "core": "7bbd5f39cae0ee69668367477fcb9615357f203eaec9a3314c77a0956f0307a7",
+          "geometry": "564f858cda13aab38ac2d1b779b6a486c7db6a5a75db8f2e333ad6f853bd9451",
+          "actorPoses": "71dfdbde138c5b017be7f253e4064de2253d2910270fa10f8829a7839c8035f9",
+          "camera": {
+            "position": [
+              105,
+              22.461789608001713,
+              137
+            ],
+            "target": [
+              74,
+              5.461789608001709,
+              146
+            ],
+            "fov": 45,
+            "aspect": 0.5119047619047619,
+            "projection": [
+              4.716138121845116,
+              0,
+              0,
+              0,
+              0,
+              2.4142135623730954,
+              0,
+              0,
+              0,
+              0,
+              -1.0000833368057,
+              -1,
+              0,
+              0,
+              -0.20000833368057003,
+              0
+            ]
+          },
+          "quality": "low",
+          "calendar": {
+            "season": "Summer",
+            "year": 800,
+            "progress": 0.5,
+            "visualProgress": 0.5,
+            "winterWeight": 0
+          },
+          "placeholders": [],
+          "screenshot": "low-golden-all-close.png",
+          "lighting": {
+            "sun": [
+              1,
+              0.5316418309058593,
+              0.21922482822130468
+            ],
+            "intensity": 2.4117333333333315,
+            "ambient": 1.5344148421875,
+            "fog": {
+              "near": 84.80000000000001,
+              "far": 332
+            },
+            "shadowMaps": [
+              [
+                1024,
+                1024
+              ]
+            ]
+          },
+          "renderer": {
+            "callsIncludingShadows": 238,
+            "trianglesIncludingShadows": 1165064,
+            "geometries": 165,
+            "textures": 102,
+            "pixelRatio": 1,
+            "width": 430,
+            "height": 840
+          }
+        }
+      },
+      "performance": {
+        "frames": {
+          "count": 8,
+          "total": 4933.0999999999985,
+          "mean": 616.6374999999998,
+          "min": 516.6999999999971,
+          "max": 816.6999999999971,
+          "p50": 583.2,
+          "p95": 816.7,
+          "p99": 816.7,
+          "over33": 8,
+          "over50": 8
+        },
+        "renderCPU": {
+          "count": 9,
+          "total": 131.3999999994412,
+          "mean": 14.599999999937912,
+          "min": 10.699999999953434,
+          "max": 22.5,
+          "p50": 13.3,
+          "p95": 22.5,
+          "p99": 22.5,
+          "over33": 0,
+          "over50": 0
+        },
+        "shadowCPU": [
+          1.6000000000931323,
+          2.5,
+          1.8000000000465661,
+          2,
+          1.5999999998603016,
+          2.199999999953434,
+          1.6999999999534339,
+          1.6999999999534339,
+          3.0999999998603016
+        ],
+        "gpu": {
+          "count": 1,
+          "total": 532.383432,
+          "mean": 532.383432,
+          "min": 532.383432,
+          "max": 532.383432,
+          "p50": 532.4,
+          "p95": 532.4,
+          "p99": 532.4,
+          "over33": 1,
+          "over50": 1
+        },
+        "gpuSupported": true,
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "programs": 80,
+        "materials": 110,
+        "heap": {
+          "used": 177705425,
+          "total": 181220565,
+          "limit": 4395630592
+        },
+        "elapsedSinceNavigationMS": 42217.90000000014
+      },
+      "orbit": {
+        "camera": {
+          "position": [
+            112.47788652778506,
+            34.46178960800171,
+            121.9149801740086
+          ],
+          "target": [
+            75,
+            4.461789608001709,
+            142
+          ],
+          "fov": 45,
+          "aspect": 0.5119047619047619,
+          "projection": [
+            4.716138121845116,
+            0,
+            0,
+            0,
+            0,
+            2.4142135623730954,
+            0,
+            0,
+            0,
+            0,
+            -1.0000833368057,
+            -1,
+            0,
+            0,
+            -0.20000833368057003,
+            0
+          ]
+        },
+        "screenshot": "low-golden-all-orbit.png"
+      },
+      "coreAfterSevenTicks": "64522c8689801a598e1cb09e35d726e6c6047f74ec65d6f03f3b4b471c7d862a"
+    },
+    {
+      "label": "low-blue-none",
+      "look": "blue",
+      "layers": "none",
+      "tier": "low",
+      "viewport": {
+        "width": 430,
+        "height": 840
+      },
+      "views": {
+        "rts": {
+          "core": "7bbd5f39cae0ee69668367477fcb9615357f203eaec9a3314c77a0956f0307a7",
+          "geometry": "564f858cda13aab38ac2d1b779b6a486c7db6a5a75db8f2e333ad6f853bd9451",
+          "actorPoses": "71dfdbde138c5b017be7f253e4064de2253d2910270fa10f8829a7839c8035f9",
+          "camera": {
+            "position": [
+              98,
+              34.46178960800171,
+              114
+            ],
+            "target": [
+              70,
+              4.461789608001709,
+              146
+            ],
+            "fov": 45,
+            "aspect": 0.5119047619047619,
+            "projection": [
+              4.716138121845116,
+              0,
+              0,
+              0,
+              0,
+              2.4142135623730954,
+              0,
+              0,
+              0,
+              0,
+              -1.0000833368057,
+              -1,
+              0,
+              0,
+              -0.20000833368057003,
+              0
+            ]
+          },
+          "quality": "low",
+          "calendar": {
+            "season": "Summer",
+            "year": 800,
+            "progress": 0.5,
+            "visualProgress": 0.5,
+            "winterWeight": 0
+          },
+          "placeholders": [],
+          "screenshot": "low-blue-none-rts.png",
+          "lighting": {
+            "sun": [
+              1,
+              0.764083169975467,
+              0.46028080090342743
+            ],
+            "intensity": 0,
+            "ambient": 0.8713898730468751,
+            "fog": {
+              "near": 160,
+              "far": 400
+            },
+            "shadowMaps": [
+              [
+                1024,
+                1024
+              ]
+            ]
+          },
+          "renderer": {
+            "callsIncludingShadows": 238,
+            "trianglesIncludingShadows": 1275879,
+            "geometries": 165,
+            "textures": 102,
+            "pixelRatio": 1,
+            "width": 430,
+            "height": 840
+          }
+        },
+        "close": {
+          "core": "7bbd5f39cae0ee69668367477fcb9615357f203eaec9a3314c77a0956f0307a7",
+          "geometry": "564f858cda13aab38ac2d1b779b6a486c7db6a5a75db8f2e333ad6f853bd9451",
+          "actorPoses": "71dfdbde138c5b017be7f253e4064de2253d2910270fa10f8829a7839c8035f9",
+          "camera": {
+            "position": [
+              105,
+              22.461789608001713,
+              137
+            ],
+            "target": [
+              74,
+              5.461789608001709,
+              146
+            ],
+            "fov": 45,
+            "aspect": 0.5119047619047619,
+            "projection": [
+              4.716138121845116,
+              0,
+              0,
+              0,
+              0,
+              2.4142135623730954,
+              0,
+              0,
+              0,
+              0,
+              -1.0000833368057,
+              -1,
+              0,
+              0,
+              -0.20000833368057003,
+              0
+            ]
+          },
+          "quality": "low",
+          "calendar": {
+            "season": "Summer",
+            "year": 800,
+            "progress": 0.5,
+            "visualProgress": 0.5,
+            "winterWeight": 0
+          },
+          "placeholders": [],
+          "screenshot": "low-blue-none-close.png",
+          "lighting": {
+            "sun": [
+              1,
+              0.764083169975467,
+              0.46028080090342743
+            ],
+            "intensity": 0,
+            "ambient": 0.8713898730468751,
+            "fog": {
+              "near": 160,
+              "far": 400
+            },
+            "shadowMaps": [
+              [
+                1024,
+                1024
+              ]
+            ]
+          },
+          "renderer": {
+            "callsIncludingShadows": 236,
+            "trianglesIncludingShadows": 1285403,
+            "geometries": 165,
+            "textures": 102,
+            "pixelRatio": 1,
+            "width": 430,
+            "height": 840
+          }
+        }
+      },
+      "performance": {
+        "frames": {
+          "count": 8,
+          "total": 7149.5999999999985,
+          "mean": 893.6999999999998,
+          "min": 50.10000000000582,
+          "max": 1483.199999999997,
+          "p50": 950,
+          "p95": 1483.2,
+          "p99": 1483.2,
+          "over33": 8,
+          "over50": 8
+        },
+        "renderCPU": {
+          "count": 9,
+          "total": 218.69999999995343,
+          "mean": 24.299999999994824,
+          "min": 10.299999999813735,
+          "max": 46.5,
+          "p50": 22.1,
+          "p95": 46.5,
+          "p99": 46.5,
+          "over33": 1,
+          "over50": 0
+        },
+        "shadowCPU": [
+          2.9000000001396984,
+          2.9000000001396984,
+          2.199999999953434,
+          24.199999999953434,
+          3.6000000000931323,
+          1.2999999998137355,
+          22.0999999998603,
+          1.8999999999068677,
+          1.4000000001396984
+        ],
+        "gpu": {
+          "count": 1,
+          "total": 1025.507613,
+          "mean": 1025.507613,
+          "min": 1025.507613,
+          "max": 1025.507613,
+          "p50": 1025.5,
+          "p95": 1025.5,
+          "p99": 1025.5,
+          "over33": 1,
+          "over50": 1
+        },
+        "gpuSupported": true,
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "programs": 80,
+        "materials": 110,
+        "heap": {
+          "used": 178452192,
+          "total": 181220580,
+          "limit": 4395630592
+        },
+        "elapsedSinceNavigationMS": 46004.69999999995
+      },
+      "coreAfterSevenTicks": "64522c8689801a598e1cb09e35d726e6c6047f74ec65d6f03f3b4b471c7d862a"
+    },
+    {
+      "label": "low-blue-all",
+      "look": "blue",
+      "layers": "all",
+      "tier": "low",
+      "viewport": {
+        "width": 430,
+        "height": 840
+      },
+      "views": {
+        "rts": {
+          "core": "7bbd5f39cae0ee69668367477fcb9615357f203eaec9a3314c77a0956f0307a7",
+          "geometry": "564f858cda13aab38ac2d1b779b6a486c7db6a5a75db8f2e333ad6f853bd9451",
+          "actorPoses": "71dfdbde138c5b017be7f253e4064de2253d2910270fa10f8829a7839c8035f9",
+          "camera": {
+            "position": [
+              98,
+              34.46178960800171,
+              114
+            ],
+            "target": [
+              70,
+              4.461789608001709,
+              146
+            ],
+            "fov": 45,
+            "aspect": 0.5119047619047619,
+            "projection": [
+              4.716138121845116,
+              0,
+              0,
+              0,
+              0,
+              2.4142135623730954,
+              0,
+              0,
+              0,
+              0,
+              -1.0000833368057,
+              -1,
+              0,
+              0,
+              -0.20000833368057003,
+              0
+            ]
+          },
+          "quality": "low",
+          "calendar": {
+            "season": "Summer",
+            "year": 800,
+            "progress": 0.5,
+            "visualProgress": 0.5,
+            "winterWeight": 0
+          },
+          "placeholders": [],
+          "screenshot": "low-blue-all-rts.png",
+          "lighting": {
+            "sun": [
+              0.6948606569785053,
+              0.665080556324647,
+              0.6863782759643186
+            ],
+            "intensity": 0,
+            "ambient": 1.2983709108398438,
+            "fog": {
+              "near": 68.79999999999998,
+              "far": 288
+            },
+            "shadowMaps": [
+              [
+                1024,
+                1024
+              ]
+            ]
+          },
+          "renderer": {
+            "callsIncludingShadows": 238,
+            "trianglesIncludingShadows": 1275879,
+            "geometries": 165,
+            "textures": 102,
+            "pixelRatio": 1,
+            "width": 430,
+            "height": 840
+          }
+        },
+        "close": {
+          "core": "7bbd5f39cae0ee69668367477fcb9615357f203eaec9a3314c77a0956f0307a7",
+          "geometry": "564f858cda13aab38ac2d1b779b6a486c7db6a5a75db8f2e333ad6f853bd9451",
+          "actorPoses": "71dfdbde138c5b017be7f253e4064de2253d2910270fa10f8829a7839c8035f9",
+          "camera": {
+            "position": [
+              105,
+              22.461789608001713,
+              137
+            ],
+            "target": [
+              74,
+              5.461789608001709,
+              146
+            ],
+            "fov": 45,
+            "aspect": 0.5119047619047619,
+            "projection": [
+              4.716138121845116,
+              0,
+              0,
+              0,
+              0,
+              2.4142135623730954,
+              0,
+              0,
+              0,
+              0,
+              -1.0000833368057,
+              -1,
+              0,
+              0,
+              -0.20000833368057003,
+              0
+            ]
+          },
+          "quality": "low",
+          "calendar": {
+            "season": "Summer",
+            "year": 800,
+            "progress": 0.5,
+            "visualProgress": 0.5,
+            "winterWeight": 0
+          },
+          "placeholders": [],
+          "screenshot": "low-blue-all-close.png",
+          "lighting": {
+            "sun": [
+              0.6948606569785053,
+              0.665080556324647,
+              0.6863782759643186
+            ],
+            "intensity": 0,
+            "ambient": 1.2983709108398438,
+            "fog": {
+              "near": 68.79999999999998,
+              "far": 288
+            },
+            "shadowMaps": [
+              [
+                1024,
+                1024
+              ]
+            ]
+          },
+          "renderer": {
+            "callsIncludingShadows": 236,
+            "trianglesIncludingShadows": 1285403,
+            "geometries": 165,
+            "textures": 102,
+            "pixelRatio": 1,
+            "width": 430,
+            "height": 840
+          }
+        }
+      },
+      "performance": {
+        "frames": {
+          "count": 8,
+          "total": 8083.100000000006,
+          "mean": 1010.3875000000007,
+          "min": 883.4000000000015,
+          "max": 1333.2000000000044,
+          "p50": 916.7,
+          "p95": 1333.2,
+          "p99": 1333.2,
+          "over33": 8,
+          "over50": 8
+        },
+        "renderCPU": {
+          "count": 9,
+          "total": 245.29999999981374,
+          "mean": 27.25555555553486,
+          "min": 13.699999999953434,
+          "max": 65.39999999990687,
+          "p50": 21.8,
+          "p95": 65.4,
+          "p99": 65.4,
+          "over33": 2,
+          "over50": 1
+        },
+        "shadowCPU": [
+          3.8999999999068677,
+          2.800000000046566,
+          1.5999999998603016,
+          1.8999999999068677,
+          4.399999999906868,
+          3.9000000001396984,
+          4.2999999998137355,
+          1.5,
+          2.0999999998603016
+        ],
+        "gpu": {
+          "count": 1,
+          "total": 900.169955,
+          "mean": 900.169955,
+          "min": 900.169955,
+          "max": 900.169955,
+          "p50": 900.2,
+          "p95": 900.2,
+          "p99": 900.2,
+          "over33": 1,
+          "over50": 1
+        },
+        "gpuSupported": true,
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "programs": 80,
+        "materials": 110,
+        "heap": {
+          "used": 177924650,
+          "total": 181281990,
+          "limit": 4395630592
+        },
+        "elapsedSinceNavigationMS": 44126.5
+      },
+      "coreAfterSevenTicks": "64522c8689801a598e1cb09e35d726e6c6047f74ec65d6f03f3b4b471c7d862a"
+    }
+  ],
+  "errors": [],
+  "startupRuns": {
+    "low-golden-none": {
+      "firstFrameMs": 25770.600000000093,
+      "playableMs": 25780.700000000186,
+      "resources": {
+        "geometries": 163,
+        "textures": 102,
+        "programs": 48,
+        "calls": 296,
+        "triangles": 1338785,
+        "renderPixelRatio": 1,
+        "drawingBuffer": [
+          430,
+          840
+        ]
+      }
+    },
+    "low-golden-all": {
+      "firstFrameMs": 19977.40000000014,
+      "playableMs": 19983.200000000186,
+      "resources": {
+        "geometries": 163,
+        "textures": 102,
+        "programs": 48,
+        "calls": 296,
+        "triangles": 1338785,
+        "renderPixelRatio": 1,
+        "drawingBuffer": [
+          430,
+          840
+        ]
+      }
+    },
+    "low-blue-all": {
+      "firstFrameMs": 18703.59999999986,
+      "playableMs": 18708.399999999907,
+      "resources": {
+        "geometries": 163,
+        "textures": 102,
+        "programs": 48,
+        "calls": 296,
+        "triangles": 1337177,
+        "renderPixelRatio": 1,
+        "drawingBuffer": [
+          430,
+          840
+        ]
+      }
+    },
+    "low-blue-none": {
+      "firstFrameMs": 13122.5,
+      "playableMs": 13130.399999999907,
+      "resources": {
+        "geometries": 163,
+        "textures": 102,
+        "programs": 48,
+        "calls": 296,
+        "triangles": 1337177,
+        "renderPixelRatio": 1,
+        "drawingBuffer": [
+          430,
+          840
+        ]
+      }
+    }
+  }
+}

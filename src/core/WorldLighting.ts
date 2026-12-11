@@ -9,6 +9,7 @@ import type { FogPresentation } from '../config/FjordFog';
 import { presentationShadowSize } from '../config/PresentationQuality';
 import { northernLightState, type SeasonalLightState } from '../config/NorthernSeasonalLight';
 import { SeasonalLightTransition } from './SeasonalLightTransition';
+import { fjordStudyLooks, type FjordAtmosphereStudy } from '../config/FjordAtmosphereStudy';
 type DayLightingSettings = {[K in keyof typeof config.day]: K extends 'sunPosition' ? readonly number[] : number};
 export class WorldLighting {
     readonly ambient=new HemisphereLight();
@@ -33,6 +34,8 @@ export class WorldLighting {
     private annualProgress?: number;
     private annualState?: SeasonalLightState;
     private readonly annualTransition = new SeasonalLightTransition();
+    private studyBlueWeight = 0;
+    private studyStrength = 0;
     /** World-space sun authority; shadow-fit positions are never the source of this state. */
     get seasonalLightState() {
         return this.annualProgress === undefined ? undefined : this.annualTransition.snapshot();
@@ -47,6 +50,11 @@ export class WorldLighting {
     /** Unattenuated linear solar color and actual intensity for independent direct/ambient consumers. */
     copySeasonalSun(direction: Vector3, color: Color) {
         if (this.annualProgress === undefined) return undefined;
+        if (this.studyStrength > 0 && this.atmosphereStudy?.layers.has('light')) {
+            direction.copy(this.lightDirection);
+            color.copy(this.directional.color);
+            return this.directional.intensity;
+        }
         const frame = this.annualTransition.current;
         direction.copy(frame.direction);
         color.copy(frame.solarColor);
@@ -55,7 +63,8 @@ export class WorldLighting {
     finishSeasonTransition() { this.annualTransition.finish(); }
     constructor(private scene:Scene,private renderer:WebGLRenderer,private assets:AssetManager,fireAnchor?:Vector3,
         private worldAnchor?:Vector3,private quality: 'standard' | 'low' = 'standard',
-        private seasonTreatment: SeasonalLightingTreatment = { ambientScale: 1, directScale: 1 }){
+        private seasonTreatment: SeasonalLightingTreatment = { ambientScale: 1, directScale: 1 },
+        private atmosphereStudy?: FjordAtmosphereStudy){
         scene.background=new Color(config.day.sky);scene.add(this.ambient,this.directional,this.campfire);
         this.directional.castShadow=true;
         const sun=config.day;
@@ -155,6 +164,52 @@ export class WorldLighting {
         this.fog.far = (presentation?.far ?? this.baseFog.far) + this.fogViewOffset;
         this.fog.color.copy(this.baseFog.color);
         if (presentation) this.fog.color.lerp(this.skyColor, presentation.skyMix);
+    }
+    /** Reuse one native light set and fog range. Inputs are reset to the season sample each frame. */
+    private applyAtmosphereStudy() {
+        const study = this.atmosphereStudy;
+        if (!study || study.look === 'day' || this.annualProgress === undefined) return;
+        const elevation = Math.asin(this.lightDirection.y) * 180 / Math.PI;
+        const strength = this.studyStrength = study.look === 'auto' ?
+            1 - MathUtils.smoothstep(elevation, 12, 31) : 1;
+        if (strength === 0) return;
+        const blue = this.studyBlueWeight = 1 - MathUtils.smoothstep(elevation, -3, 10);
+        const { golden, blue: evening } = fjordStudyLooks;
+        const mix = (day: number, night: number) => MathUtils.lerp(day, night, blue);
+        const tint = (target: Color, day: number, night: number, weight: number) =>
+            target.lerp(this.blendColor.setHex(day).lerp(this.weatherColor.setHex(night), blue), weight * strength);
+        const gain = (day: number, night: number) => MathUtils.lerp(1, mix(day, night), strength);
+        if (study.layers.has('light')) {
+            // Bring the low sun across the open-water side of the study village.
+            // Preserve the sampled elevation and drive the same native shadow and water direction.
+            const bearing = Math.atan2(this.lightDirection.x, this.lightDirection.z) +
+                MathUtils.degToRad(golden.bearingOffset) * (1 - blue) * strength;
+            const reach = Math.hypot(this.lightDirection.x, this.lightDirection.z);
+            this.lightDirection.set(Math.sin(bearing) * reach, this.lightDirection.y, Math.cos(bearing) * reach);
+            this.directional.position.copy(this.directional.target.position).addScaledVector(this.lightDirection, 200);
+            tint(this.directional.color, golden.sun, evening.sun, mix(golden.sunMix, evening.sunMix));
+            this.directional.intensity *= gain(golden.sunGain, evening.sunGain);
+            tint(this.ambient.color, golden.fill, evening.fill, .50);
+            tint(this.ambient.groundColor, golden.ground, evening.ground, .36);
+            this.ambient.intensity *= gain(golden.fillGain, evening.fillGain);
+            this.renderer.toneMappingExposure *= gain(golden.exposure, evening.exposure);
+            tint(this.skyColor, golden.sky, evening.sky, .37);
+        }
+        if (study.layers.has('fog')) {
+            // Camera zoom offsets and the separate discovery mask remain authoritative.
+            this.fog.near -= (this.fog.near - this.fogViewOffset) * (1 - gain(golden.fogNear, evening.fogNear));
+            this.fog.far -= (this.fog.far - this.fogViewOffset) * (1 - gain(golden.fogFar, evening.fogFar));
+            tint(this.fog.color, golden.mist, evening.mist, mix(golden.mistMix, evening.mistMix));
+        }
+    }
+    /** Adapt the existing two water colors without replacing the water's geometry or shader. */
+    applyAtmosphereWater(deep: Color, shallow: Color, baseDeep: Color, baseShallow: Color) {
+        if (!this.atmosphereStudy?.layers.has('water')) return;
+        const { golden, blue } = fjordStudyLooks;
+        deep.copy(baseDeep).lerp(this.blendColor.setHex(golden.deepWater)
+            .lerp(this.weatherColor.setHex(blue.deepWater), this.studyBlueWeight), this.studyStrength * .75);
+        shallow.copy(baseShallow).lerp(this.blendColor.setHex(golden.shallowWater)
+            .lerp(this.weatherColor.setHex(blue.shallowWater), this.studyBlueWeight), this.studyStrength * .73);
     }
     /** Called on world creation/discovery, never as part of the animation-frame scene walk. */
     includeWorldShadowBounds(root: Object3D) {
@@ -338,6 +393,7 @@ export class WorldLighting {
             this.rememberFog();
         }
         this.composeFog();
+        if (this.atmosphereStudy) this.applyAtmosphereStudy();
         if(this.visualization==='day-night')this.placeWorldLight();
         const flicker=fireFlicker(time),night=this.nightWeight;
         const fire = this.fireOverride;

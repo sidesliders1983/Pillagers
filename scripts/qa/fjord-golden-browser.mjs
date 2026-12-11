@@ -33,7 +33,7 @@ export const golden = {
             rotation: root.quaternion.toArray(),
             scale: root.scale.toArray(),
             state: actor.state,
-            animationTime: actor.human?.mixer.time ?? actor.mixer?.time ?? null,
+            animationTime: actor.human?.animationState?.time ?? actor.human?.mixer?.time ?? actor.mixer?.time ?? null,
         }));
         return {
             version: 'fjord-golden-v1',

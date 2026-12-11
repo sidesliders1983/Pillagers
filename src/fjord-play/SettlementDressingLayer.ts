@@ -7,6 +7,7 @@ import type { SeasonAppearance } from '../world/SeasonAppearanceTransition';
 import { natureVariation } from '../world/NatureVariation';
 import { seasonBlend } from '../config/timeVisualization';
 import { presentationProfiles } from '../config/PresentationQuality';
+import { fjordStudyPalette } from '../config/FjordAtmosphereStudy';
 import {
     dressingAssetKeys, planSettlementDressing, visibleDressing,
     type DressingAsset, type DressingInput, type DressingPlacement, type DressingBounds
@@ -42,7 +43,7 @@ export class SettlementDressingLayer {
     private disposed = false;
 
     constructor(private assets: AssetManager, private world: WorldBlueprint, quality: 'low' | 'standard',
-        private decorateMaterials?: (root: Object3D) => void) {
+        private decorateMaterials?: (root: Object3D) => void, private atmosphereDressing = false) {
         this.quality = quality;
         this.root.name = 'Settlement dressing';
         for (const key of dressingAssetKeys) this.measureSource(key);
@@ -167,8 +168,11 @@ export class SettlementDressingLayer {
                         if ('isMeshStandardMaterial' in material)
                             unique.add(material as import('three').MeshStandardMaterial);
                 });
-                for (const material of unique) foliage.push({ material,
-                    base: material.color.clone().multiply(new Color(0x89936e)) });
+                // Preserve approved groups, footprints and instance count. Subdue cover near
+                // house edges so wood, yard activity and route silhouettes carry the composition.
+                const tone = new Color(0x89936e);
+                if (this.atmosphereDressing) tone.multiply(new Color(fjordStudyPalette.dressing));
+                for (const material of unique) foliage.push({ material, base: material.color.clone().multiply(tone) });
             }
             const batch = { signature, root, snow, foliage, instances: items.length, triangles };
             this.tint(batch);
