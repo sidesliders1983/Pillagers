@@ -291,7 +291,9 @@ export function handheldMount(a,age,rig,templates,body,posture){
         const nativeAxis=v().fromArray(modeled?.axis??part.axis).normalize();
         if(shield || id==='hunter' || id==='farmer' || id==='fisher'){
           const src=basis(nativeAxis,v().fromArray(part.sourceFront));
-          mesh.quaternion.setFromRotationMatrix(basis(target,frame.front.clone().multiplyScalar(shield?1:-1)).multiply(src.invert()));
+          // Keep the fisher's grip and shaft direction while rolling its hanging line below the tip.
+          const outward=shield || id==='fisher';
+          mesh.quaternion.setFromRotationMatrix(basis(target,frame.front.clone().multiplyScalar(outward?1:-1)).multiply(src.invert()));
         }else mesh.quaternion.setFromUnitVectors(nativeAxis,target);
         mesh.position.copy(frame.center);
         const grip=primary.actualGrip;

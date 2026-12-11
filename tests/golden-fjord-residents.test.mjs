@@ -121,6 +121,65 @@ test('each inherited face measurement changes actual vertices while the entity a
     } finally { actor.dispose(); }
 });
 
+test('world head and neck use the same shadow reception after a resident is rebuilt', async () => {
+    const entity = resident(34, 'male', { occupation: 'hunter' });
+    const presentation = fjordWardrobePresentation(entity);
+    const world = await factory.createWorld(entity.dna, undefined, undefined, undefined, presentation);
+    const studio = await factory.create(entity.dna, undefined, presentation);
+    function checkWorld() {
+        const { parts, join } = world.figure.studyHead;
+        assert.ok(parts.length > 0);
+        assert.ok([...parts, join].every(mesh => !mesh.receiveShadow && mesh.castShadow));
+        assert.equal(world.figure.headwearMesh.castShadow, true);
+        assert.equal(world.figure.meshes.body.receiveShadow, true);
+    }
+    try {
+        checkWorld();
+        assert.equal(studio.rigView.scalp.receiveShadow, true);
+        assert.deepEqual(headPositions(world), headPositions(studio));
+        const original = world.figure;
+        world.applyDNA({ ...entity.dna, age: 48 });
+        assert.notEqual(world.figure, original);
+        checkWorld();
+    } finally { world.dispose(); studio.dispose(); }
+});
+
+test('the fisher carries the actual rod with its hook below the tip', async () => {
+    const entity = resident(34, 'female', { occupation: 'fisher' });
+    const actor = await factory.createWorld(entity.dna, undefined, undefined, undefined, fjordWardrobePresentation(entity));
+    try {
+        const rod = actor.figure.handheldMeshes.find(mesh => mesh.userData.handheldId === 'fisher');
+        assert.ok(rod);
+        assert.equal(rod.parent, actor.figure.joints.Hand_R);
+        const source = JSON.parse(readFileSync(new URL('../src/characters/golden/v17/game-source/handheld-meshes.json', import.meta.url))).items.fisher.parts[0];
+        const shaft = new Vector3().fromArray(source.axis).normalize();
+        const lineSide = new Vector3().fromArray(source.sourceFront).cross(shaft).normalize();
+        const positions = rod.geometry.attributes.position;
+        function farthest(direction) {
+            let distance = -Infinity, index;
+            const point = new Vector3();
+            for (let i = 0; i < positions.count; i++) {
+                const projection = point.fromBufferAttribute(positions, i).dot(direction);
+                if (projection > distance) { distance = projection; index = i; }
+            }
+            return new Vector3().fromBufferAttribute(positions, index);
+        }
+        const tip = farthest(shaft), hook = farthest(lineSide);
+        const grip = new Vector3().fromArray(source.actualGrip).sub(new Vector3().fromArray(source.grip));
+        for (const pose of ['Idle', 'Walking', 'Running', 'Doze']) {
+            for (const fraction of [0, .25, .5, .75]) {
+                actor.sampleAnimation(pose, 0);
+                actor.sampleAnimation(pose, actor.duration * fraction);
+                const upper = rod.localToWorld(tip.clone());
+                const lower = rod.localToWorld(hook.clone());
+                const hand = rod.localToWorld(grip.clone());
+                assert.ok(upper.y > hand.y && lower.y < upper.y - .1, `${pose} at ${fraction}`);
+                assert.ok(hand.distanceTo(actor.rigView.hand('R')) < 1e-6);
+            }
+        }
+    } finally { actor.dispose(); }
+});
+
 test('occupation, expedition gear and canonical encounter poses share one rig and preserve inventory', async () => {
     const equipment = { weapon: 'ironSpear', shield: 'ironShield', headgear: 'ironHelmet', bodyArmor: 'ironBodyArmor' };
     const entity = resident(34, 'male', { occupation: 'hunter', equipment });
